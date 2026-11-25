@@ -61,7 +61,7 @@ is in.
 <gno-input name="payees" placeholder="locked area of addresses, such as G2:G5" required="true" />
 <gno-input name="shares" placeholder="locked area of shares, such as F2:F5" required="true" />
 <gno-input name="ready" placeholder="locked cell that becomes TRUE, such as H1" required="true" />
-<gno-input name="deadline" type="number" placeholder="block after which a refund is possible" required="true" />
+<gno-input name="deadline" type="number" placeholder="block after which a refund is possible" description="Now at block ` + strconv.FormatInt(runtime.ChainHeight(), 10) + `" required="true" />
 </gno-form>
 `
 }

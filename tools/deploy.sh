@@ -51,7 +51,7 @@ prepare() {
 # submit sends one package. Gas follows its size, at the current price of one
 # ugnot per 1000 gas with some room.
 submit() {
-	bytes=$(cat "$dist/$1"/* | wc -c)
+	bytes=$(cat "$dist/$1"/* | wc -c | tr -d ' ')
 	gas=$((bytes * 1800 + 20000000))
 	gnokey maketx addpkg -pkgpath "$2" -pkgdir "$dist/$1" \
 		-gas-wanted "$gas" -gas-fee "$((gas / 1000 * 3 / 2))ugnot" -max-deposit 60000000ugnot \
