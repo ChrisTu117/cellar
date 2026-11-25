@@ -14,8 +14,8 @@ const (
 	pageCells = 300 // cells of a sheet on one page
 	csvRows   = 100 // rows of a sheet on one page as CSV, at most
 	csvBytes  = 12000
-	pageItems = 20  // sheets on one page of a list
-	cellChars = 60  // characters of a cell in a table
+	pageItems = 20 // sheets on one page of a list
+	cellChars = 60 // characters of a cell in a table
 )
 
 // Render shows the pages of the realm:
@@ -178,7 +178,23 @@ func renderAll(from int) string {
 }
 
 func renderNew() string {
-	return "# Open a sheet\n\n" + `<gno-form exec="NewSheet">
+	out := "# Open a sheet\n\n## Ready made\n\n"
+	options := ""
+	for i, t := range templates() {
+		out += "- **" + t.name + "**: " + t.help + "\n"
+		options += `<gno-select name="template" value="` + t.name + `"`
+		if i == 0 {
+			options += ` description="Which one" selected="true"`
+		}
+		options += " />\n"
+	}
+	out += "\n" + `<gno-form exec="NewFromTemplate">
+` + options + `<gno-input name="name" placeholder="name, such as bakeoff" description="Name: 2 to 24 lower case letters, digits or _. It cannot change later." required="true" />
+<gno-input name="title" placeholder="title" description="Title, up to 60 bytes" required="true" />
+</gno-form>
+
+`
+	return out + "## Empty\n\n" + `<gno-form exec="NewSheet">
 <gno-input name="name" placeholder="name, such as trip_costs" description="Name: 2 to 24 lower case letters, digits or _. It cannot change later." required="true" />
 <gno-input name="title" placeholder="title" description="Title, up to 60 bytes" required="true" />
 <gno-input name="cols" type="number" value="6" placeholder="columns" description="Columns, 1 to 26" />

@@ -257,7 +257,7 @@ func TestCycles(t *testing.T) {
 	b := book(
 		"A1: =A1",
 		"B1: =C1", "C1: =D1+1", "D1: =B1",
-		"E1: =IFERROR(B1, \"caught\")", // reads a cycle without being in it
+		"E1: =IFERROR(B1, \"caught\")",    // reads a cycle without being in it
 		"F1: =IF(TRUE, 1, F2)", "F2: =F1", // a cycle even if not evaluated
 		"G1: =SUM(G1:G3)",
 		"H1: =H2", "H2: =5",

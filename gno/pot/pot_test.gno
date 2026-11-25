@@ -20,7 +20,6 @@ var (
 	lurker = testutils.TestAddress("lurker")
 )
 
-
 func coins(a address) int64 { return banker.NewReadonlyBanker().GetCoin(a, "ugnot") }
 
 func fund(number int, ugnot int64) {

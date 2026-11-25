@@ -17,7 +17,6 @@ var (
 	carol = testutils.TestAddress("carol")
 )
 
-
 func expect(t *testing.T, sheet, cell, want string) {
 	t.Helper()
 	uassert.Equal(t, want, Text(sheet, cell), sheet+"!"+cell)
@@ -414,6 +413,60 @@ func TestLimits(cur realm, t *testing.T) {
 	}
 }
 
+func TestTemplates(cur realm, t *testing.T) {
+	testing.SetRealm(testing.NewUserRealm(alice))
+	for _, tpl := range templates() {
+		name := "t_" + tpl.name
+		NewFromTemplate(cross(cur), tpl.name, name, "Made from "+tpl.name)
+		uassert.Equal(t, alice.String(), Owner(name).String())
+		// A new sheet shows no error.
+		s := mustSheet(name)
+		c := newCalc()
+		s.cells.Iterate("", "", func(k string, _ any) bool {
+			row, _ := strconv.Atoi(k[1:])
+			if v := c.Value(name, int(k[0]-'A')+1, row); v.IsError() {
+				t.Errorf("%s!%s is %s", name, k, v.String())
+			}
+			return false
+		})
+		Render(name)
+	}
+	uassert.AbortsContains(t, cur, "no such template", func() { NewFromTemplate(cross(cur), "nope", "nope", "Nope") })
+	uassert.AbortsContains(t, cur, "is taken", func() { NewFromTemplate(cross(cur), "vault", "t_vault", "Again") })
+
+	// Contest: two entries, judged.
+	Paste(cross(cur), "t_contest", "A2", "Pie|7|8|9\nCake|9|9|9")
+	expect(t, "t_contest", "E2", "24")
+	expect(t, "t_contest", "F2", "30")
+	expect(t, "t_contest", "F3", "50")
+	expect(t, "t_contest", "F4", "0")
+	expect(t, "t_contest", "E8", "TRUE")
+	expect(t, "t_contest", "E9", "Cake")
+	Set(cross(cur), "t_contest", "A4", "Tart")
+	expect(t, "t_contest", "E8", "FALSE")
+
+	// Split: three people, ten paid by one.
+	Paste(cross(cur), "t_split", "A2", "Ann|10\nBob|5\nCy|0")
+	expect(t, "t_split", "C2", "5")
+	expect(t, "t_split", "D2", "5")
+	expect(t, "t_split", "D3", "0")
+	expect(t, "t_split", "D4", "-5")
+	expect(t, "t_split", "B11", "15")
+
+	// Vault: live balances.
+	testing.IssueCoins(carol, chain.NewCoins(chain.NewCoin("ugnot", 2500000)))
+	Paste(cross(cur), "t_vault", "A2", "Carol|"+carol.String())
+	uassert.Equal(t, Text("t_vault", "C2"), Text("t_vault", "C10"))
+	expect(t, "t_vault", "D2", "████████████")
+
+	// Signup: open to visitors.
+	testing.SetRealm(testing.NewUserRealm(bob))
+	AddRow(cross(cur), "t_signup", "A2:C20", "Bob | soup | 4")
+	expect(t, "t_signup", "D2", bob.String())
+	expect(t, "t_signup", "C22", "4")
+	uassert.AbortsContains(t, cur, "not yours", func() { Set(cross(cur), "t_signup", "D2", "x") })
+}
+
 // TestHeavySheet checks that a sheet built to be slow ends in #LIMIT!.
 func TestHeavySheet(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(alice))
@@ -447,7 +500,7 @@ func TestRenderPages(cur realm, t *testing.T) {
 	}
 	has("", "# Cellar", ":page)", `A \*page\* \<b`)
 	has("all", "`page`")
-	has("new", `exec="NewSheet"`)
+	has("new", `exec="NewSheet"`, `exec="NewFromTemplate"`, `value="contest"`)
 	has("help", "`SUM(values...)`", "`XLOOKUP(key, keys, values, [fallback])`")
 	has("page", "| **1** | Label | [0\\.25](/r/dev/cellar/v1:page/B1) |", "DIV/0", "data:image/svg+xml;base64,", `exec="AddRow"`, "Rows below")
 	has("page?from=31", "far down", "Rows above")

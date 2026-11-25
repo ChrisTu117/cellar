@@ -13,6 +13,10 @@ import (
 // NewSheet opens an empty sheet that belongs to the caller. The name is part
 // of its address and cannot change.
 func NewSheet(cur realm, name, title string, cols, rows int) {
+	open(cur.Previous().Address(), name, title, cols, rows)
+}
+
+func open(owner address, name, title string, cols, rows int) *sheet {
 	if !validName(name) {
 		panic("cellar: a sheet name is 2 to 24 lower case letters, digits or _, starting with a letter")
 	}
@@ -23,8 +27,7 @@ func NewSheet(cur realm, name, title string, cols, rows int) {
 		panic("cellar: a sheet has 1 to 26 columns and 1 to 200 rows")
 	}
 	assertTitle(title)
-	owner := cur.Previous().Address()
-	sheets.Set(name, &sheet{
+	s := &sheet{
 		name:    name,
 		title:   title,
 		owner:   owner,
@@ -32,9 +35,11 @@ func NewSheet(cur realm, name, title string, cols, rows int) {
 		rows:    rows,
 		cells:   bptree.NewBPTree32(),
 		changed: runtime.ChainHeight(),
-	})
+	}
+	sheets.Set(name, s)
 	order = append(order, name)
 	chain.Emit("SheetOpened", "sheet", name, "owner", owner.String())
+	return s
 }
 
 // Set writes one cell: a number, text, or a formula starting with "=". An
@@ -53,7 +58,10 @@ func Set(cur realm, sheet, cell, value string) {
 func Paste(cur realm, sheet, at, block string) {
 	s := mustSheet(sheet)
 	col, row := s.mustCell(at)
-	who := cur.Previous().Address()
+	s.paste(cur.Previous().Address(), col, row, block)
+}
+
+func (s *sheet) paste(who address, col, row int, block string) {
 	count := 0
 	for i, line := range strings.Split(strings.TrimRight(block, "\r\n"), "\n") {
 		for j, field := range fields(line) {
@@ -102,19 +110,21 @@ func AddRow(cur realm, sheet, area, values string) {
 func Copy(cur realm, sheet, from, to string) {
 	s := mustSheet(sheet)
 	col, row := s.mustCell(from)
-	a := s.mustArea(to)
+	s.fill(cur.Previous().Address(), col, row, s.mustArea(to))
+}
+
+func (s *sheet) fill(who address, col, row int, a formula.Range) {
 	assertCount(a.Size())
 	e := s.get(col, row)
 	if e == nil {
 		panic("cellar: " + formula.CellName(col, row) + " is empty")
 	}
-	who, src := cur.Previous().Address(), e.src
 	for c := a.A.Col; c <= a.B.Col; c++ {
 		for r := a.A.Row; r <= a.B.Row; r++ {
 			if c == col && r == row {
 				continue
 			}
-			moved, err := formula.Shift(src, c-col, r-row)
+			moved, err := formula.Shift(e.src, c-col, r-row)
 			if err != nil {
 				panic("cellar: " + formula.CellName(c, r) + ": " + err.Error())
 			}
