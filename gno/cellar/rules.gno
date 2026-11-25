@@ -41,7 +41,7 @@ func (s *sheet) mayWrite(who address, col, row int, src string) string {
 	}
 	reason := notYours
 	for _, g := range s.grants {
-		if g.sole || !g.area.Contains(col, row) {
+		if !g.area.Contains(col, row) {
 			continue
 		}
 		r := s.allows(g, who, col, row, src)

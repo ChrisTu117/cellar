@@ -1,0 +1,112 @@
+#!/bin/sh
+# Deploys Cellar under your own address. Your key stays in your gnokey.
+#
+#   tools/deploy.sh prepare ADDRESS       write dist/ with ADDRESS as namespace
+#   tools/deploy.sh submit  ADDRESS KEY   submit the packages (asks for the password of KEY)
+#   tools/deploy.sh status  ADDRESS       has the network enabled them yet?
+#   tools/deploy.sh demo    ADDRESS KEY   open one sheet from each template
+#   tools/deploy.sh links   ADDRESS       print the pages to open
+#
+# The testnet checks new packages before it enables them, which took about an
+# hour in November 2026, so `submit` can be followed by `status` later. Set
+# REMOTE, CHAINID and WEB for another network.
+set -eu
+
+REMOTE=${REMOTE:-https://rpc.onyx.testnets.gno.land:443}
+CHAINID=${CHAINID:-onyx-1}
+WEB=${WEB:-https://onyx.testnets.gno.land}
+root=$(cd "$(dirname "$0")/.." && pwd)
+dist=${DIST:-$root/dist}
+
+usage() {
+	sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+	exit 2
+}
+
+[ $# -ge 2 ] || usage
+cmd=$1
+addr=$2
+key=${3:-}
+echo "$addr" | grep -Eq '^g1[a-z0-9]{38}$' || { echo "$addr is not a gno address" >&2; exit 2; }
+
+FORMULA=gno.land/p/$addr/cellar/formula/v1
+CELLAR=gno.land/r/$addr/cellar/v1
+POT=gno.land/r/$addr/cellar/pot/v1
+
+prepare() {
+	rm -rf "$dist"
+	for pkg in formula cellar pot; do
+		mkdir -p "$dist/$pkg"
+		for f in "$root/gno/$pkg"/*.gno "$root/gno/$pkg/gnomod.toml"; do
+			case $f in *_test.gno) continue ;; esac
+			sed "s#gno\.land/\([pr]\)/dev/cellar#gno.land/\1/$addr/cellar#g" "$f" > "$dist/$pkg/$(basename "$f")"
+		done
+	done
+	if grep -rn 'dev/cellar' "$dist"; then
+		echo "a path was not rewritten" >&2
+		exit 1
+	fi
+}
+
+# submit sends one package. Gas follows its size, at the current price of one
+# ugnot per 1000 gas with some room.
+submit() {
+	bytes=$(cat "$dist/$1"/* | wc -c)
+	gas=$((bytes * 1800 + 20000000))
+	gnokey maketx addpkg -pkgpath "$2" -pkgdir "$dist/$1" \
+		-gas-wanted "$gas" -gas-fee "$((gas / 1000 * 3 / 2))ugnot" -max-deposit 60000000ugnot \
+		-chainid "$CHAINID" -remote "$REMOTE" "$key"
+}
+
+call() { # function and arguments
+	fn=$1
+	shift
+	set -- "$@" --
+	while [ "$1" != -- ]; do
+		set -- "$@" -args "$1"
+		shift
+	done
+	shift
+	gnokey maketx call -pkgpath "$CELLAR" -func "$fn" "$@" \
+		-gas-wanted 200000000 -gas-fee 300000ugnot -max-deposit 20000000ugnot \
+		-chainid "$CHAINID" -remote "$REMOTE" "$key"
+}
+
+status() {
+	for p in "$FORMULA" "$CELLAR" "$POT"; do
+		printf '%s\n  ' "$p"
+		gnokey query vm/qpkgmeta_json -data "$p" -remote "$REMOTE" | grep -o '"status":"[a-z]*"' || echo "not submitted"
+	done
+}
+
+links() {
+	echo "Cellar:  $WEB/r/$addr/cellar/v1"
+	echo "Pots:    $WEB/r/$addr/cellar/pot/v1"
+	echo "Package: $WEB/p/$addr/cellar/formula/v1"
+}
+
+case $cmd in
+prepare)
+	prepare
+	echo "wrote $dist"
+	;;
+submit)
+	[ -n "$key" ] || usage
+	prepare
+	submit formula "$FORMULA"
+	submit cellar "$CELLAR"
+	submit pot "$POT"
+	status
+	;;
+status) status ;;
+demo)
+	[ -n "$key" ] || usage
+	call NewFromTemplate contest bakeoff "Tavern bake-off"
+	call NewFromTemplate signup potluck "Friday potluck"
+	call NewFromTemplate split tab "The tab"
+	call NewFromTemplate vault vault "Tavern vault"
+	links
+	;;
+links) links ;;
+*) usage ;;
+esac
