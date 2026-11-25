@@ -112,6 +112,7 @@ every test named here exists.
 | Arithmetic is exact or correctly rounded, and overflow is an error | `TestReference_add`, `TestReference_sub`, `TestReference_mul`, `TestReference_div`, `TestReference_mod`, `TestReference_round`, `TestReference_sqrt`: 6,000 cases whose answers come from Python's exact fractions (`tools/oracle/exact_numbers.py`) |
 | `^` is within a millionth of the exact value below one billion | `TestReference_pow`, `TestReference_powexact` |
 | Operators and functions behave as documented | `TestOperators`, `TestTotals`, `TestConditions`, `TestLookups`, `TestMathFunctions`, `TestTextFunctions`, `TestPictures`, `TestFunctionExamples` |
+| Whole formulas give the same results as a separate model | `TestModel_1` to `TestModel_12`: 720 random formulas on random sheets, worked out in Python without parsing them (`tools/oracle/model.py`) |
 | Circular references are found whatever cell is read first | `TestCycles`, `TestCycleOrder` (60 random graphs against reachability) |
 | Bad formulas are refused with the position of the mistake; none of 1,500 random inputs panics | `TestParseErrors`, `TestNoPanic` |
 | Copying moves relative references and keeps `$` ones | `TestShift`, `TestPasteAndCopy` |

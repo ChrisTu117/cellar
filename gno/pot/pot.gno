@@ -23,6 +23,7 @@ import (
 	"strconv"
 
 	"gno.land/p/dev/cellar/formula/v1"
+	"gno.land/p/nt/avl/v0"
 	"gno.land/r/dev/cellar/v1"
 )
 
@@ -39,7 +40,7 @@ type pot struct {
 }
 
 var (
-	pots []*pot
+	pots = avl.NewTree() // number, as text -> *pot
 	path = unsafe.CurrentRealm().PkgPath()
 )
 
@@ -64,8 +65,8 @@ func Open(cur realm, sheet, payees, shares, ready string, deadline int64) int {
 		panic("pot: the deadline must be a block in the future")
 	}
 	opener := cur.Previous().Address()
-	pots = append(pots, &pot{opener, sheet, payees, shares, ready, deadline, 0})
-	number := len(pots)
+	number := pots.Size() + 1
+	pots.Set(strconv.Itoa(number), &pot{opener, sheet, payees, shares, ready, deadline, 0})
 	chain.Emit("PotOpened",
 		"pot", strconv.Itoa(number),
 		"sheet", sheet,
@@ -139,10 +140,11 @@ func balance(number int) int64 {
 func subpath(number int) string { return "pot/" + strconv.Itoa(number) }
 
 func mustPot(number int) *pot {
-	if number < 1 || number > len(pots) {
+	p := pots.Get(strconv.Itoa(number))
+	if p == nil {
 		panic("pot: no such pot")
 	}
-	return pots[number-1]
+	return p.(*pot)
 }
 
 type payment struct {

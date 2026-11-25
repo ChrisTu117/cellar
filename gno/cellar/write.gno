@@ -37,7 +37,8 @@ func open(owner address, name, title string, cols, rows int) *sheet {
 		changed: runtime.ChainHeight(),
 	}
 	sheets.Set(name, s)
-	order = append(order, name)
+	n := strconv.Itoa(order.Size())
+	order.Set("00000000"[len(n):]+n, name)
 	chain.Emit("SheetOpened", "sheet", name, "owner", owner.String())
 	return s
 }

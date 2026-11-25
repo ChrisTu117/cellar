@@ -413,6 +413,23 @@ func TestLimits(cur realm, t *testing.T) {
 	}
 }
 
+// TestListing opens many sheets and pages through the list.
+func TestListing(cur realm, t *testing.T) {
+	testing.SetRealm(testing.NewUserRealm(alice))
+	for i := 1; i <= 25; i++ {
+		NewSheet(cross(cur), "list_"+strconv.Itoa(i), "List "+strconv.Itoa(i), 1, 1)
+	}
+	first, second := Render("all"), Render("all?from=21")
+	uassert.True(t, strings.Index(first, "`list_25`") < strings.Index(first, "`list_24`"))
+	uassert.True(t, strings.Contains(first, "`list_6`"))
+	uassert.False(t, strings.Contains(first, "`list_5`"))
+	uassert.True(t, strings.Contains(first, "from=21"))
+	uassert.True(t, strings.Contains(second, "`list_5`"))
+	uassert.False(t, strings.Contains(second, "`list_6`"))
+	uassert.True(t, strings.Contains(Render(""), "`list_18`"))
+	uassert.False(t, strings.Contains(Render(""), "`list_17`"))
+}
+
 func TestTemplates(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(alice))
 	for _, tpl := range templates() {

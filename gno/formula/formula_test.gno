@@ -107,7 +107,8 @@ func TestTotals(t *testing.T) {
 }
 
 func TestConditions(t *testing.T) {
-	b := book("A1: red", "A2: blue", "A3: Red", "A5: 10", "B1: 1", "B2: 2", "B3: 3", "B4: 4", "B5: 5", "C1: =1/0")
+	b := book("A1: red", "A2: blue", "A3: Red", "A5: 10", "B1: 1", "B2: 2", "B3: 3", "B4: 4", "B5: 5", "C1: =1/0",
+		"D1: 6", "D2: ten", "D3: TRUE", "D4: 10")
 	check(t, b,
 		"=IF(1>0, \"y\", \"n\")", "y",
 		"=IF(0, 1)", "FALSE",
@@ -141,6 +142,8 @@ func TestConditions(t *testing.T) {
 		"=SUMIF(A1:A5, \"red\", B1:B4)", "#VALUE!",
 		"=AVERAGEIF(A1:A5, \"red\", B1:B5)", "2",
 		"=AVERAGEIF(A1:A5, \"green\", B1:B5)", "#DIV/0!",
+		"=AVERAGEIF(B1:B5, \">0\", D1:D5)", "8", // text and TRUE in D do not count
+		"=SUMIF(B1:B5, \">0\", D1:D5)", "16",
 	)
 }
 
@@ -151,6 +154,9 @@ func TestLookups(t *testing.T) {
 		"=XLOOKUP(\"MEAD\", A1:A3, B1:B3)", "5",
 		"=XLOOKUP(\"wine\", A1:A3, B1:B3)", "#N/A",
 		"=XLOOKUP(\"wine\", A1:A3, B1:B3, 0)", "0",
+		"=XLOOKUP(Z9, A1:A5, B1:B5, \"none\")", "none", // a blank key matches no blank cell
+		"=XLOOKUP(5, A1:A3, B1:B3, \"none\")", "none",
+		"=IFERROR(MATCH(Z9, A1:A5, 0), \"none\")", "none",
 		"=XLOOKUP(\"ale\", A1:A3, B1:B2)", "#VALUE!",
 		"=XLOOKUP(\"ale\", A1:B3, B1:B3)", "#VALUE!",
 		"=MATCH(\"cider\", A1:A3, 0)", "3",

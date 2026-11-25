@@ -88,7 +88,7 @@ type grant struct {
 
 var (
 	sheets = avl.NewTree() // name -> *sheet
-	order  []string        // names, oldest first
+	order  = avl.NewTree() // number, with leading zeros -> name
 	home   string          // path of this realm on gnoweb
 )
 

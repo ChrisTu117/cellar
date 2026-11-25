@@ -63,7 +63,7 @@ func TestSettle(cur realm, t *testing.T) {
 	uassert.Equal(t, int64(166), coins(third)-before[2])
 	uassert.Equal(t, int64(0), coins(lurker)-before[3])
 	uassert.Equal(t, int64(1), Balance(n)) // what cannot be divided stays
-	uassert.Equal(t, int64(999), pots[n-1].paid)
+	uassert.Equal(t, int64(999), mustPot(n).paid)
 	uassert.AbortsContains(t, cur, "nothing to pay out", func() { Settle(cross(cur), n) })
 
 	fund(n, 599) // later money follows the same rule
@@ -95,7 +95,7 @@ func TestConservation(cur realm, t *testing.T) {
 		for i, a := range who {
 			got[i] = -coins(a)
 		}
-		plan, problem := pots[n-1].plan(total)
+		plan, problem := mustPot(n).plan(total)
 		uassert.Equal(t, "", problem)
 		sum := int64(0)
 		for i, p := range plan {

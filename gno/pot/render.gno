@@ -15,7 +15,7 @@ func Render(p string) string {
 		return renderAll()
 	}
 	number, err := strconv.Atoi(p)
-	if err != nil || number < 1 || number > len(pots) {
+	if err != nil || !pots.Has(strconv.Itoa(number)) {
 		return "# No such pot\n\n[All pots](" + link("") + ")\n"
 	}
 	return renderPot(number)
@@ -48,8 +48,8 @@ is in.
 | Pot | Sheet | Holds | Paid out |
 |:--|:--|--:|--:|
 `
-	for i := len(pots); i > 0 && i > len(pots)-30; i-- {
-		p := pots[i-1]
+	for i := pots.Size(); i > 0 && i > pots.Size()-30; i-- {
+		p := mustPot(i)
 		out += "| [Pot " + strconv.Itoa(i) + "](" + link(strconv.Itoa(i)) + ") | [" + p.sheet + "](" +
 			sheetLink(p.sheet) + ") | " + gnot(balance(i)) + " | " + gnot(p.paid) + " |\n"
 	}
@@ -67,7 +67,7 @@ is in.
 }
 
 func renderPot(number int) string {
-	p := pots[number-1]
+	p := mustPot(number)
 	total := balance(number)
 	plan, problem := p.plan(total)
 	n := strconv.Itoa(number)

@@ -40,6 +40,8 @@ for name, value in {"MaxRows   = 200": "200 rows", "maxBlock  = 400": "400 cells
     need(name in code and value in text, f"{value} does not match the code")
 cases = int(re.search(r"numCaseCount = (\d+)", tests).group(1))
 need(cases >= 6000, f"only {cases} arithmetic cases")
+model = int(re.search(r"modelCaseCount = (\d+)", tests).group(1))
+need(f"{model} random formulas" in text, f"there are {model} model cases")
 need(tests.count("func TestGas_") == 12, "the README counts twelve gas tests")
 
 for line in text.splitlines():

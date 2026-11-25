@@ -142,36 +142,34 @@ Visitors fill empty cells. What you wrote, nobody else can overwrite.
 `
 	out += `<gno-button href="` + link("new") + `" label="Open a sheet" /> <gno-button href="` +
 		link("help") + `" label="Formula guide" variant="outline" />` + "\n\n"
-	out += "## Latest sheets\n\n" + listSheets(len(order), 8)
-	if len(order) > 8 {
-		out += "\n[All " + strconv.Itoa(len(order)) + " sheets](" + link("all") + ")\n"
+	out += "## Latest sheets\n\n" + listSheets(1, 8)
+	if order.Size() > 8 {
+		out += "\n[All " + strconv.Itoa(order.Size()) + " sheets](" + link("all") + ")\n"
 	}
 	return out
 }
 
-// listSheets shows count sheets, newest first, starting before the given
-// position.
-func listSheets(before, count int) string {
-	if before <= 0 {
-		return "None yet.\n"
-	}
+// listSheets shows count sheets, newest first, starting with the from-th.
+func listSheets(from, count int) string {
 	out := ""
-	for i := before - 1; i >= 0 && count > 0; i-- {
-		s := mustSheet(order[i])
+	order.ReverseIterateByOffset(from-1, count, func(_ string, name any) bool {
+		s := mustSheet(name.(string))
 		out += "- **" + s.link() + "** `" + s.name + "` · " + strconv.Itoa(s.cells.Size()) +
 			" cells · by " + person(s.owner) + "\n"
-		count--
+		return false
+	})
+	if out == "" {
+		return "None yet.\n"
 	}
 	return out
 }
 
 func renderAll(from int) string {
-	out := "# All sheets\n\n"
-	if from > len(order) {
+	if from > order.Size() {
 		from = 1
 	}
-	out += listSheets(len(order)-from+1, pageItems)
-	if next := from + pageItems; next <= len(order) {
+	out := "# All sheets\n\n" + listSheets(from, pageItems)
+	if next := from + pageItems; next <= order.Size() {
 		out += "\n[Older sheets](" + link("all?from="+strconv.Itoa(next)) + ")\n"
 	}
 	return out + "\n[Back](" + home + ")\n"

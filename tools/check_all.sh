@@ -48,6 +48,7 @@ end_to_end() {
 step "gno is v1.8" version_is
 step "README matches the code" python3 tools/check_readme.py
 step "reference arithmetic is up to date" python3 tools/oracle/exact_numbers.py --check
+step "model results are up to date" python3 tools/oracle/model.py --check
 step "code is formatted" formatted
 step "workspace" tools/workspace.sh "$tmp/ws"
 mkdir -p "$tmp/ws2"
