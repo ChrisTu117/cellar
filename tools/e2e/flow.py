@@ -267,12 +267,12 @@ def checks(pot, log):
     check("who added", text("potluck", "D3"), BEN[:8])
     check("live balance", text("vault", "C2"), "0.000001")
     check("cell of another sheet", text("vault", "C6"), "Fig tart")
-    for page in ("", "bakeoff", "bakeoff/E2", "bakeoff/edit", "bakeoff/rules", "bakeoff/formulas", "bakeoff/csv",
+    for page in ("", "bakeoff", "bakeoff/E2", "bakeoff/edit", "bakeoff/rules", "bakeoff/rows", "bakeoff/formulas", "bakeoff/csv",
                  "potluck", "vault", "help", "new", "all"):
         body = query("vm/qrender", f"{CELLAR}:{page}")
         check(f"page {page or '/'} renders", len(body) > 100 and "<b>" not in body.replace("\\<b", ""), True)
     body = query("vm/qrender", f"{CELLAR}:stress")
-    check("slow sheet still shows", body.count("xxx") > 700 and "LIMIT" in body, True)
+    check("slow sheet still shows", (body.count("xxxx") > 200, "LIMIT" in body), (True, True))
     check("slow sheet as CSV", "xxx" in query("vm/qrender", f"{CELLAR}:stress/csv"), True)
     check("pot page", "Pot 1" in query("vm/qrender", f"{POT}:1"), True)
     html = urllib.request.urlopen(f"http://{WEB}/r/dev/cellar/v1:bakeoff", timeout=60).read().decode()

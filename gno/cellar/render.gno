@@ -10,8 +10,10 @@ import (
 )
 
 const (
-	pageRows  = 30  // rows of a sheet on one page
-	csvRows   = 100 // rows of a sheet on one page as CSV
+	pageRows  = 30  // rows of a sheet on one page, at most
+	pageCells = 300 // cells of a sheet on one page
+	csvRows   = 100 // rows of a sheet on one page as CSV, at most
+	csvBytes  = 12000
 	pageItems = 20  // sheets on one page of a list
 	cellChars = 60  // characters of a cell in a table
 )
@@ -25,6 +27,7 @@ const (
 //	"NAME"             a sheet
 //	"NAME/B2"          one cell
 //	"NAME/edit"        forms for changing a sheet
+//	"NAME/rows"        a sheet row by row, for narrow screens
 //	"NAME/formulas"    a sheet with formulas in place of their results
 //	"NAME/rules"       who may write where
 //	"NAME/csv"         the results as text
@@ -56,6 +59,8 @@ func Render(path string) string {
 		return renderSheet(s, number(query, "from", 1), false)
 	case "formulas":
 		return renderSheet(s, number(query, "from", 1), true)
+	case "rows":
+		return renderRows(s, number(query, "from", 1))
 	case "edit":
 		return renderEdit(s)
 	case "rules":
@@ -150,11 +155,11 @@ func listSheets(before, count int) string {
 	if before <= 0 {
 		return "None yet.\n"
 	}
-	out := "| Sheet | Name | Owner | Cells | Last change |\n|:--|:--|:--|--:|--:|\n"
+	out := ""
 	for i := before - 1; i >= 0 && count > 0; i-- {
 		s := mustSheet(order[i])
-		out += "| " + s.link() + " | `" + s.name + "` | " + person(s.owner) + " | " +
-			strconv.Itoa(s.cells.Size()) + " | block " + strconv.FormatInt(s.changed, 10) + " |\n"
+		out += "- **" + s.link() + "** `" + s.name + "` · " + strconv.Itoa(s.cells.Size()) +
+			" cells · by " + person(s.owner) + "\n"
 		count--
 	}
 	return out
@@ -185,18 +190,8 @@ func renderNew() string {
 // renderSheet shows the used part of a sheet.
 func renderSheet(s *sheet, from int, formulas bool) string {
 	cols, rows := s.used()
-	if from > rows {
-		from = 1
-	}
-	last := from + pageRows - 1
-	if last > rows {
-		last = rows
-	}
+	from, last := window(from, rows, tableRows(cols))
 	c := newCalc()
-
-	out := "# " + sanitize.InlineText(s.title) + "\n\n"
-	out += "`" + s.name + "` · " + strconv.Itoa(s.cols) + " × " + strconv.Itoa(s.rows) +
-		" · owner " + person(s.owner) + " · last change in block " + strconv.FormatInt(s.changed, 10) + "\n\n"
 
 	head, align := "| |", "|--:|"
 	for col := 1; col <= cols; col++ {
@@ -207,7 +202,7 @@ func renderSheet(s *sheet, from int, formulas bool) string {
 			align += ":--|"
 		}
 	}
-	out += head + "\n" + align + "\n"
+	out := s.heading() + head + "\n" + align + "\n"
 	for row := from; row <= last; row++ {
 		line := "| **" + strconv.Itoa(row) + "** |"
 		for col := 1; col <= cols; col++ {
@@ -215,36 +210,99 @@ func renderSheet(s *sheet, from int, formulas bool) string {
 		}
 		out += line + "\n"
 	}
-	out += "\n"
-
-	page := s.name
 	if formulas {
-		page += "/formulas"
+		return out + "\n" + s.pages("/formulas", cols, from, last, rows) + s.menu()
 	}
+	out += "\n" + s.pages("", cols, from, last, rows) +
+		"Linked values are formulas: follow one to see how it is worked out. On a narrow screen, read the sheet [row by row](" +
+		link(s.name+"/rows") + ").\n\n"
+	for _, ch := range s.charts {
+		out += "### " + sanitize.InlineText(ch.title) + "\n\n" + ch.markdown(s, c) + "\n"
+	}
+	return out + s.openForms(2) + s.menu()
+}
+
+// renderRows shows a sheet as a list, with the first row as labels.
+func renderRows(s *sheet, from int) string {
+	cols, rows := s.used()
+	from, last := window(from, rows, tableRows(cols))
+	c := newCalc()
+	labels := make([]string, cols+1)
+	for col := 1; col <= cols; col++ {
+		labels[col] = string(rune('A' + col - 1))
+		if v := c.Value(s.name, col, 1); v.Kind() == formula.Text && v.String() != "" {
+			labels[col] = sanitize.InlineText(clip(v.String(), 20))
+		}
+	}
+	out := s.heading()
+	for row := from; row <= last; row++ {
+		line := ""
+		for col := 1; col <= cols; col++ {
+			txt := s.show(c, col, row, false)
+			if txt == "" {
+				continue
+			}
+			if row > 1 {
+				txt = labels[col] + ": " + txt
+			}
+			line += " · " + txt
+		}
+		if line != "" {
+			out += "**" + strconv.Itoa(row) + "**" + line + "\n\n"
+		}
+	}
+	return out + s.pages("/rows", cols, from, last, rows) + s.menu()
+}
+
+// heading is the top of a page that shows a sheet.
+func (s *sheet) heading() string {
+	return "# " + sanitize.InlineText(s.title) + "\n\n" +
+		"`" + s.name + "` · " + strconv.Itoa(s.cols) + " × " + strconv.Itoa(s.rows) +
+		" · owner " + person(s.owner) + " · last change in block " + strconv.FormatInt(s.changed, 10) + "\n\n"
+}
+
+// tableRows returns how many rows go on one page, fewer for a wide sheet.
+func tableRows(cols int) int {
+	if n := pageCells / cols; n < pageRows {
+		return n
+	}
+	return pageRows
+}
+
+// window returns the first and last row of a page that starts at from.
+func window(from, rows, size int) (first, last int) {
+	if from > rows {
+		from = 1
+	}
+	last = from + size - 1
+	if last > rows {
+		last = rows
+	}
+	return from, last
+}
+
+// pages links to the rows above and below.
+func (s *sheet) pages(view string, cols, from, last, rows int) string {
+	out := ""
 	if from > 1 {
-		prev := from - pageRows
+		prev := from - tableRows(cols)
 		if prev < 1 {
 			prev = 1
 		}
-		out += "[Rows above](" + link(page+"?from="+strconv.Itoa(prev)) + ") "
+		out += "[Rows above](" + link(s.name+view+"?from="+strconv.Itoa(prev)) + ") "
 	}
 	if last < rows {
-		out += "[Rows below](" + link(page+"?from="+strconv.Itoa(last+1)) + ")"
+		out += "[Rows below](" + link(s.name+view+"?from="+strconv.Itoa(last+1)) + ")"
 	}
-	out += "\n\n"
-
-	if !formulas {
-		for _, ch := range s.charts {
-			out += "**" + sanitize.InlineText(ch.title) + "**\n\n" + ch.markdown(s, c) + "\n"
-		}
-		out += s.openForms(2)
+	if out == "" {
+		return ""
 	}
-	return out + s.menu() + "\n"
+	return out + "\n\n"
 }
 
 // menu links the pages of a sheet.
 func (s *sheet) menu() string {
-	return "[Sheet](" + link(s.name) + ") · [Edit](" + link(s.name+"/edit") + ") · [Formulas](" +
+	return "[Sheet](" + link(s.name) + ") · [Rows](" + link(s.name+"/rows") + ") · [Edit](" + link(s.name+"/edit") + ") · [Formulas](" +
 		link(s.name+"/formulas") + ") · [Rules](" + link(s.name+"/rules") + ") · [CSV](" +
 		link(s.name+"/csv") + ") · [Help](" + link("help") + ") · [All sheets](" + home + ")\n"
 }
@@ -271,21 +329,26 @@ func (s *sheet) used() (cols, rows int) {
 	return cols, rows
 }
 
-// mostlyNumbers decides how to align a column.
+// mostlyNumbers decides how to align a column. The first row usually holds
+// labels, so it does not count.
 func (s *sheet) mostlyNumbers(c *formula.Calc, col, from, last int) bool {
 	balance := 0
 	s.each(col, from, last, func(row int, _ string) bool {
-		if c.Value(s.name, col, row).Kind() == formula.Number {
+		switch c.Value(s.name, col, row).Kind() {
+		case formula.Number:
 			balance++
-		} else {
-			balance--
+		case formula.Text:
+			if row > 1 {
+				balance--
+			}
 		}
 		return false
 	})
 	return balance > 0
 }
 
-// show returns a cell for a table. Results of formulas link to their cell.
+// show returns a cell for a table. Results of formulas link to their cell, and
+// addresses to their page.
 func (s *sheet) show(c *formula.Calc, col, row int, formulas bool) string {
 	e := s.get(col, row)
 	if e == nil {
@@ -295,7 +358,14 @@ func (s *sheet) show(c *formula.Calc, col, row int, formulas bool) string {
 	if formulas && isFormula {
 		return sanitize.TableCell(clip(e.src, cellChars))
 	}
-	txt := sanitize.TableCell(clip(c.Value(s.name, col, row).String(), cellChars))
+	txt := c.Value(s.name, col, row).String()
+	if a := address(txt); len(txt) == 40 && a.IsValid() {
+		if !isFormula {
+			return person(a)
+		}
+		txt = txt[:6] + "…" + txt[36:]
+	}
+	txt = sanitize.TableCell(clip(txt, cellChars))
 	if isFormula && txt != "" {
 		return "[" + txt + "](" + link(s.name+"/"+formula.CellName(col, row)) + ")"
 	}
@@ -510,17 +580,22 @@ Copy cells from any spreadsheet and paste them here.
 
 func renderRules(s *sheet) string {
 	out := "# Who may write in " + s.link() + "\n\n"
-	out += "The owner, " + person(s.owner) + ", may write anywhere that is not locked.\n\n"
+	out += "The owner, " + person(s.owner) + ", may write anywhere that is not locked or entrusted.\n\n"
 	if len(s.grants) > 0 {
 		out += "| Area | Who | For how long |\n|:--|:--|:--|\n"
+		open := false
 		for _, g := range s.grants {
+			open = open || g.who == anyone
 			term := "until revoked, besides the owner"
 			if g.sole {
 				term = "for good, and the owner has no say there"
 			}
 			out += "| " + g.area.String() + " | " + grantee(g.who) + " | " + term + " |\n"
 		}
-		out += "\nAnyone means: data only, and only into empty cells or cells they filled themselves.\n\n"
+		out += "\n"
+		if open {
+			out += "Anyone means: data only, and only into empty cells or cells they filled themselves.\n\n"
+		}
 	}
 	if len(s.locks) == 0 {
 		out += "Nothing is locked.\n\n"
@@ -546,13 +621,7 @@ func grantee(who string) string {
 
 func renderCSV(s *sheet, from int) string {
 	cols, rows := s.used()
-	if from > rows {
-		from = 1
-	}
-	last := from + csvRows - 1
-	if last > rows {
-		last = rows
-	}
+	from, last := window(from, rows, csvRows)
 	c := newCalc()
 	var b strings.Builder
 	for row := from; row <= last; row++ {
@@ -563,6 +632,9 @@ func renderCSV(s *sheet, from int) string {
 			b.WriteString(csvField(c.Value(s.name, col, row).String()))
 		}
 		b.WriteByte('\n')
+		if b.Len() > csvBytes {
+			last = row
+		}
 	}
 	out := "# " + s.link() + " as CSV\n\n" + sanitize.CodeBlock(b.String()) + "\n\n"
 	if last < rows {
@@ -598,13 +670,13 @@ The examples below use A1:A4 = 4, 8, 15, 16 and B1:B4 = ale, mead, ale, rum.
 	for _, f := range formula.Functions() {
 		if f.Group != group {
 			group = f.Group
-			out += "\n## " + group + "\n\n| Function | What it does | Example | Result |\n|:--|:--|:--|:--|\n"
+			out += "\n## " + group + "\n\n"
 		}
-		example := ""
+		out += "- `" + f.Usage + "` " + f.Help
 		if f.Example != "" {
-			example = "`" + f.Example + "`"
+			out += " `" + f.Example + "` is " + sanitize.InlineText(f.Result)
 		}
-		out += "| `" + f.Usage + "` | " + f.Help + " | " + example + " | " + sanitize.TableCell(f.Result) + " |\n"
+		out += "\n"
 	}
 	return out + "\n[Back](" + home + ")\n"
 }

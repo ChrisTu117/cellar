@@ -451,6 +451,8 @@ func TestRenderPages(cur realm, t *testing.T) {
 	has("help", "`SUM(values...)`", "`XLOOKUP(key, keys, values, [fallback])`")
 	has("page", "| **1** | Label | [0\\.25](/r/dev/cellar/v1:page/B1) |", "DIV/0", "data:image/svg+xml;base64,", `exec="AddRow"`, "Rows below")
 	has("page?from=31", "far down", "Rows above")
+	has("page/rows", "**1** · Label · [0\\.25]", "Rows below")
+	has("page/rows?from=31", "**50** · Label: far down", "Rows above")
 	has("page/formulas", "=1/4")
 	has("page/edit", `exec="Set"`, `exec="Paste"`, `exec="Copy"`, `exec="Clear"`, `exec="Grant"`, `exec="Entrust"`, `exec="Lock"`, `exec="AddChart"`)
 	has("page/rules", "A3:B9", "Nothing is locked")
@@ -494,7 +496,7 @@ func TestRenderIsSafe(cur realm, t *testing.T) {
 	}
 	AddChart(cross(cur), "evil", "bar", "<b>|](x)", "A1:A10", "C1:C10")
 	Grant(cross(cur), "evil", "A3:C10", anyone)
-	for _, p := range []string{"", "all", "evil", "evil/formulas", "evil/edit", "evil/rules", "evil/A4", "evil/A8", "evil/B4"} {
+	for _, p := range []string{"", "all", "evil", "evil/rows", "evil/formulas", "evil/edit", "evil/rules", "evil/A4", "evil/A8", "evil/B4"} {
 		out := Render(p)
 		// Form fields show raw text in quotes; nothing may close the quote.
 		for _, line := range strings.Split(out, "\n") {
@@ -526,6 +528,13 @@ func TestRenderIsSafe(cur realm, t *testing.T) {
 	// The test is not blind: without escaping it would see the markup.
 	uassert.True(t, strings.Contains(unescaped("x <script"), "<script"))
 	uassert.False(t, strings.Contains(unescaped("x \\<script"), "<script"))
+	for _, c := range []struct {
+		in   string
+		n    int
+		want string
+	}{{"héllo", 5, "héllo"}, {"héllo", 4, "hél…"}, {"", 3, ""}, {"abc", 3, "abc"}, {"日本語です", 3, "日本…"}} {
+		uassert.Equal(t, c.want, clip(c.in, c.n))
+	}
 	svg, _ := bars([]string{"</svg><script>", "a&b"}, []formula.Num{1, 2})
 	uassert.False(t, strings.Contains(svg, "<script"))
 	uassert.True(t, strings.Contains(svg, "a&amp;b"))

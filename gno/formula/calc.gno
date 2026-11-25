@@ -147,7 +147,11 @@ func (c *Calc) load(sheet string, col, row int, raw string) *cell {
 		return nil
 	}
 	x := &cell{sheet: sheet, col: col, row: row}
-	if !c.spend(1 + len(raw)/2) {
+	cost := 1 + len(raw)/32
+	if IsFormula(raw) {
+		cost = 1 + len(raw)/2 // parsing
+	}
+	if !c.spend(cost) {
 		x.value, x.done = NewError(ErrLimit), true
 		return x
 	}

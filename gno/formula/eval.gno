@@ -89,7 +89,7 @@ func (e *eval) binary(n *node) Value {
 // comparing text takes time for every character.
 func textCost(v Value) int {
 	if v.kind == Text {
-		return len(v.str) / 8
+		return len(v.str) / 5
 	}
 	return 0
 }

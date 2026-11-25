@@ -87,10 +87,15 @@ func renderPot(number int) string {
 		}
 	default:
 		out += "| Payee | Share | Would get |\n|:--|--:|--:|\n"
+		sum := int64(0)
 		for _, x := range plan {
+			sum += x.amount
 			out += "| " + sanitize.TableCell(x.to.String()) + " | " + x.share.String() + " | " + gnot(x.amount) + " |\n"
 		}
-		out += "\n" + `<gno-button href="` + link("") + "$help&func=Settle&number=" + n + `" label="Settle" variant="success" />` + "\n\n"
+		out += "\n"
+		if sum > 0 {
+			out += `<gno-button href="` + link("") + "$help&func=Settle&number=" + n + `" label="Settle" variant="success" />` + "\n\n"
+		}
 	}
 	return out + "Paid out so far: " + gnot(p.paid) + ". Refund possible after block " +
 		strconv.FormatInt(p.deadline, 10) + " if the sheet is not ready by then.\n\n[All pots](" + link("") + ")\n"

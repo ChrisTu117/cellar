@@ -136,11 +136,19 @@ func text(x, y int, anchor, s string) string {
 
 // clip shortens s to n characters.
 func clip(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
+	if len(s) <= n {
 		return s
 	}
-	return string(r[:n-1]) + "…"
+	count, cut := 0, 0
+	for i := range s {
+		if count == n-1 {
+			cut = i
+		}
+		if count++; count > n {
+			return s[:cut] + "…"
+		}
+	}
+	return s
 }
 
 // escape makes s safe inside SVG text.
