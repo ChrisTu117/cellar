@@ -1,9 +1,9 @@
 // Package cellar keeps shared sheets whose rules are enforced by the chain.
 //
 // Anyone can open a sheet, fill it with numbers, text and formulas, and decide
-// who may write where, for now or for good. Formulas are calculated by this realm whenever a sheet
-// is read, so nobody has to run anything to keep a sheet up to date, and other
-// realms can use a cell as easily as a constant:
+// who may write where, for now or for good. This realm works out formulas
+// whenever a sheet is read, so nobody has to run anything to keep a sheet up to
+// date, and other realms can use a cell as easily as a constant:
 //
 //	n, ok := cellar.Number("bakeoff", "E2") // millionths
 //
@@ -52,7 +52,7 @@ type sheet struct {
 	title      string
 	owner      address
 	cols, rows int
-	cells      *bptree.BPTree // cell key -> *entry
+	cells      *bptree.BPTree // cell key -> packed entry
 	grants     []grant
 	locks      []formula.Range
 	charts     []chart
@@ -64,6 +64,19 @@ type entry struct {
 	src string
 	by  address // who wrote it
 	at  int64   // at which height
+}
+
+// pack turns an entry into one string, which takes less than half the storage
+// of a struct of its own.
+func (e entry) pack() string {
+	return e.by.String() + " " + strconv.FormatInt(e.at, 10) + " " + e.src
+}
+
+func unpack(s string) entry {
+	by, rest, _ := strings.Cut(s, " ")
+	at, src, _ := strings.Cut(rest, " ")
+	height, _ := strconv.ParseInt(at, 10, 64)
+	return entry{src, address(by), height}
 }
 
 // grant lets someone write in an area.
@@ -90,11 +103,12 @@ func key(col, row int) string {
 }
 
 func (s *sheet) get(col, row int) *entry {
-	e := s.cells.Get(key(col, row))
-	if e == nil {
+	v := s.cells.Get(key(col, row))
+	if v == nil {
 		return nil
 	}
-	return e.(*entry)
+	e := unpack(v.(string))
+	return &e
 }
 
 // put stores content, which must be valid, or removes the cell when src is
@@ -103,7 +117,7 @@ func (s *sheet) put(by address, col, row int, src string) {
 	if src == "" {
 		s.cells.Remove(key(col, row))
 	} else {
-		s.cells.Set(key(col, row), &entry{src, by, runtime.ChainHeight()})
+		s.cells.Set(key(col, row), entry{src, by, runtime.ChainHeight()}.pack())
 	}
 	s.changed = runtime.ChainHeight()
 	chain.Emit("CellWritten",

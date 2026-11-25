@@ -12,7 +12,7 @@ func (e *eval) scalar(n *node) Value {
 		return NewError(ErrLimit)
 	}
 	switch n.kind {
-	case nodeNum, nodeText, nodeBool, nodeErr:
+	case nodeConst:
 		return n.val
 	case nodeRef:
 		return e.cell(n.rng.A.Sheet, n.rng.A.Col, n.rng.A.Row)
@@ -44,6 +44,9 @@ func (e *eval) binary(n *node) Value {
 	r := e.scalar(n.args[1])
 	if r.IsError() {
 		return r
+	}
+	if !e.c.spend(textCost(l) + textCost(r)) {
+		return NewError(ErrLimit)
 	}
 	switch n.kind {
 	case '&':
@@ -79,7 +82,16 @@ func (e *eval) binary(n *node) Value {
 	case '/':
 		return divide(a, b)
 	}
-	return raise(a, b)
+	return e.raise(a, b)
+}
+
+// textCost is the extra fuel for handling a text: reading, changing and
+// comparing text takes time for every character.
+func textCost(v Value) int {
+	if v.kind == Text {
+		return len(v.str) / 8
+	}
+	return 0
 }
 
 func divide(a, b Num) Value {
@@ -89,7 +101,10 @@ func divide(a, b Num) Value {
 	return number(Div(a, b))
 }
 
-func raise(a, b Num) Value {
+func (e *eval) raise(a, b Num) Value {
+	if !e.c.spend(30) {
+		return NewError(ErrLimit)
+	}
 	if !b.IsInt() || b > MaxExponent*Unit || b < -MaxExponent*Unit {
 		return NewError(ErrNum)
 	}
@@ -129,8 +144,7 @@ func (e *eval) fits(r Range) Value {
 	if sheet == "" {
 		sheet = e.at.sheet
 	}
-	size := e.c.size(sheet)
-	if !size.ok || r.B.Col > size.cols || r.B.Row > size.rows {
+	if size := e.c.size(sheet); !size.ok || r.B.Col > size.cols || r.B.Row > size.rows {
 		return NewError(ErrRef)
 	}
 	return Value{}
@@ -146,9 +160,9 @@ func (e *eval) each(r Range, fn func(Value) bool) Value {
 	if sheet == "" {
 		sheet = e.at.sheet
 	}
-	stop := false
-	for col := r.A.Col; col <= r.B.Col && !stop; col++ {
-		e.c.each(sheet, col, r.A.Row, r.B.Row, func(x *cell) {
+	size, stop := e.c.size(sheet), false
+	for col := r.A.Col; col <= r.B.Col && !stop && e.c.spend(1); col++ {
+		e.c.each(sheet, size, col, r.A.Row, r.B.Row, func(x *cell) {
 			if stop || !e.c.spend(1) {
 				stop = true
 				return
@@ -178,7 +192,11 @@ func (e *eval) grid(r Range) ([]Value, Value) {
 	out := make([]Value, 0, r.Size())
 	for row := r.A.Row; row <= r.B.Row; row++ {
 		for col := r.A.Col; col <= r.B.Col; col++ {
-			out = append(out, e.cell(r.A.Sheet, col, row))
+			v := e.cell(r.A.Sheet, col, row)
+			if !e.c.spend(textCost(v)) {
+				return nil, NewError(ErrLimit)
+			}
+			out = append(out, v)
 		}
 	}
 	if e.c.fuel == 0 {

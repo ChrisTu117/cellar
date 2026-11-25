@@ -106,11 +106,13 @@ func ParseData(s string) Value {
 	if v, ok := parseNumber(t); ok {
 		return v
 	}
-	switch strings.ToUpper(t) {
-	case "TRUE":
-		return NewBool(true)
-	case "FALSE":
-		return NewBool(false)
+	if len(t) <= len("FALSE") {
+		switch strings.ToUpper(t) {
+		case "TRUE":
+			return NewBool(true)
+		case "FALSE":
+			return NewBool(false)
+		}
 	}
 	return NewText(s)
 }

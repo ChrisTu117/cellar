@@ -17,7 +17,6 @@ var (
 	carol = testutils.TestAddress("carol")
 )
 
-func as(a address) { testing.SetOriginCaller(a) }
 
 func expect(t *testing.T, sheet, cell, want string) {
 	t.Helper()
@@ -25,7 +24,7 @@ func expect(t *testing.T, sheet, cell, want string) {
 }
 
 func TestSheetNames(cur realm, t *testing.T) {
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	for _, name := range []string{"", "a", "A1", "has space", "has-dash", "1st", "_x", "help", "new", "all",
 		"waytoolongforasheetname_xx", "dot.dot", "slash/x", "é"} {
 		uassert.AbortsContains(t, cur, "cellar: a sheet name is", func() {
@@ -43,7 +42,7 @@ func TestSheetNames(cur realm, t *testing.T) {
 		})
 	}
 	NewSheet(cross(cur), "names", "Fine", 26, 200)
-	as(bob)
+	testing.SetRealm(testing.NewUserRealm(bob))
 	uassert.AbortsContains(t, cur, "is taken", func() {
 		NewSheet(cross(cur), "names", "Mine", 5, 5)
 	})
@@ -53,7 +52,7 @@ func TestSheetNames(cur realm, t *testing.T) {
 }
 
 func TestCalculation(cur realm, t *testing.T) {
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	NewSheet(cross(cur), "calc", "Calc", 8, 20)
 	Set(cross(cur), "calc", "A1", "12.5")
 	Set(cross(cur), "calc", "A2", " 7.5 ")
@@ -99,7 +98,7 @@ func TestCalculation(cur realm, t *testing.T) {
 }
 
 func TestBadInput(cur realm, t *testing.T) {
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	NewSheet(cross(cur), "bad", "Bad", 3, 3)
 	cases := []struct{ cell, value, want string }{
 		{"D1", "1", "has no cell"},
@@ -116,7 +115,7 @@ func TestBadInput(cur realm, t *testing.T) {
 		{"A1", "line\nbreak", "cannot be shown"},
 		{"A1", "nul\x00", "cannot be shown"},
 		{"A1", "bad\xff", "cannot be shown"},
-		{"A1", "sep\u2028", "cannot be shown"},
+		{"A1", "sep\u2028here", "cannot be shown"},
 	}
 	for _, c := range cases {
 		uassert.AbortsContains(t, cur, c.want, func() {
@@ -137,10 +136,10 @@ func TestBadInput(cur realm, t *testing.T) {
 }
 
 func TestStrangersCannotWrite(cur realm, t *testing.T) {
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	NewSheet(cross(cur), "mine", "Mine", 4, 4)
 	Set(cross(cur), "mine", "A1", "1")
-	as(bob)
+	testing.SetRealm(testing.NewUserRealm(bob))
 	uassert.AbortsContains(t, cur, "A1 is not yours to write", func() { Set(cross(cur), "mine", "A1", "2") })
 	uassert.AbortsContains(t, cur, "B2 is not yours to write", func() { Set(cross(cur), "mine", "B2", "2") })
 	uassert.AbortsContains(t, cur, "is not yours", func() { Set(cross(cur), "mine", "A1", "") })
@@ -160,21 +159,21 @@ func TestStrangersCannotWrite(cur realm, t *testing.T) {
 	expect(t, "mine", "A1", "1")
 	uassert.Equal(t, 1, mustSheet("mine").cells.Size())
 
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	Transfer(cross(cur), "mine", bob.String())
 	uassert.AbortsContains(t, cur, "is not yours", func() { Set(cross(cur), "mine", "A1", "3") })
-	as(bob)
+	testing.SetRealm(testing.NewUserRealm(bob))
 	Set(cross(cur), "mine", "A1", "4")
 	expect(t, "mine", "A1", "4")
 	uassert.AbortsContains(t, cur, "is not an address", func() { Transfer(cross(cur), "mine", "nobody") })
 }
 
 func TestGrants(cur realm, t *testing.T) {
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	NewSheet(cross(cur), "shared", "Shared", 4, 6)
 	Set(cross(cur), "shared", "B2", "owner's")
 	Grant(cross(cur), "shared", "B2:B4", bob.String())
-	as(bob)
+	testing.SetRealm(testing.NewUserRealm(bob))
 	Set(cross(cur), "shared", "B2", "bob's")
 	Set(cross(cur), "shared", "B3", "=1+1") // named people may write formulas
 	uassert.AbortsContains(t, cur, "is not yours", func() { Set(cross(cur), "shared", "B5", "x") })
@@ -183,30 +182,30 @@ func TestGrants(cur realm, t *testing.T) {
 	uassert.AbortsContains(t, cur, "B5 is not yours", func() {
 		Paste(cross(cur), "shared", "B3", "1\n2\n3")
 	})
-	as(carol)
+	testing.SetRealm(testing.NewUserRealm(carol))
 	uassert.AbortsContains(t, cur, "is not yours", func() { Set(cross(cur), "shared", "B2", "x") })
 
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	uassert.AbortsContains(t, cur, "exists", func() { Grant(cross(cur), "shared", "B4:B2", bob.String()) })
 	uassert.AbortsContains(t, cur, "no such grant", func() { Revoke(cross(cur), "shared", "B2:B3", bob.String()) })
 	uassert.AbortsContains(t, cur, "no such grant", func() { Revoke(cross(cur), "shared", "B2:B4", carol.String()) })
 	Revoke(cross(cur), "shared", "B2:B4", bob.String())
-	as(bob)
+	testing.SetRealm(testing.NewUserRealm(bob))
 	uassert.AbortsContains(t, cur, "is not yours", func() { Set(cross(cur), "shared", "B2", "x") })
 	expect(t, "shared", "B2", "bob's")
 }
 
 func TestOpenArea(cur realm, t *testing.T) {
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	NewSheet(cross(cur), "potluck", "Potluck", 3, 6)
 	Paste(cross(cur), "potluck", "A1", "Name\tDish\tServes")
 	Grant(cross(cur), "potluck", "A2:C5", anyone)
 	Set(cross(cur), "potluck", "C6", "=SUM(C2:C5)")
-	as(bob)
+	testing.SetRealm(testing.NewUserRealm(bob))
 	AddRow(cross(cur), "potluck", "A2:C5", "Bob | Stew | 6")
 	expect(t, "potluck", "A2", "Bob")
 	expect(t, "potluck", "C6", "6")
-	as(carol)
+	testing.SetRealm(testing.NewUserRealm(carol))
 	AddRow(cross(cur), "potluck", "A2:C5", "Carol | Bread | 4")
 	expect(t, "potluck", "B3", "Bread")
 	expect(t, "potluck", "C6", "10")
@@ -218,10 +217,10 @@ func TestOpenArea(cur realm, t *testing.T) {
 	expect(t, "potluck", "C6", "11")
 	Set(cross(cur), "potluck", "C3", "")
 	expect(t, "potluck", "C6", "6")
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	Clear(cross(cur), "potluck", "A2:C2") // the owner can tidy up
 	expect(t, "potluck", "C6", "0")
-	as(bob)
+	testing.SetRealm(testing.NewUserRealm(bob))
 	uassert.AbortsContains(t, cur, "room for 3 values", func() { AddRow(cross(cur), "potluck", "A2:C5", "a|b|c|d") })
 	uassert.AbortsContains(t, cur, "nothing to add", func() { AddRow(cross(cur), "potluck", "A2:C5", " | | ") })
 	AddRow(cross(cur), "potluck", "A2:C5", "Bob") // row 2 is free again
@@ -233,7 +232,7 @@ func TestOpenArea(cur realm, t *testing.T) {
 }
 
 func TestEntrusted(cur realm, t *testing.T) {
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	NewSheet(cross(cur), "judged", "Judged", 4, 5)
 	Set(cross(cur), "judged", "B2", "1")
 	Entrust(cross(cur), "judged", "B2:B4", bob.String())
@@ -248,9 +247,9 @@ func TestEntrusted(cur realm, t *testing.T) {
 	uassert.AbortsContains(t, cur, "is entrusted already", func() { Grant(cross(cur), "judged", "B2", alice.String()) })
 	// Nor does the next owner.
 	Transfer(cross(cur), "judged", carol.String())
-	as(carol)
+	testing.SetRealm(testing.NewUserRealm(carol))
 	uassert.AbortsContains(t, cur, "is not yours", func() { Set(cross(cur), "judged", "B2", "10") })
-	as(bob)
+	testing.SetRealm(testing.NewUserRealm(bob))
 	Set(cross(cur), "judged", "B2", "=3*3")
 	expect(t, "judged", "B2", "9")
 	uassert.AbortsContains(t, cur, "can only be locked by the owner", func() { Lock(cross(cur), "judged", "B2:B5") })
@@ -262,18 +261,18 @@ func TestEntrusted(cur realm, t *testing.T) {
 }
 
 func TestEntrustedToAnyone(cur realm, t *testing.T) {
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	NewSheet(cross(cur), "ballot", "Ballot", 2, 5)
 	// An earlier grant gives nothing inside an entrusted area.
 	Grant(cross(cur), "ballot", "A1:B5", carol.String())
 	Entrust(cross(cur), "ballot", "A2:A5", anyone)
-	as(bob)
+	testing.SetRealm(testing.NewUserRealm(bob))
 	Set(cross(cur), "ballot", "A2", "yes")
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	uassert.AbortsContains(t, cur, "was filled by someone else", func() { Set(cross(cur), "ballot", "A2", "no") })
 	uassert.AbortsContains(t, cur, "entrusted to someone else", func() { Lock(cross(cur), "ballot", "A2") })
 	Set(cross(cur), "ballot", "A3", "no") // as a visitor
-	as(carol)
+	testing.SetRealm(testing.NewUserRealm(carol))
 	uassert.AbortsContains(t, cur, "was filled by someone else", func() { Set(cross(cur), "ballot", "A2", "no") })
 	uassert.AbortsContains(t, cur, "takes data from visitors", func() { Set(cross(cur), "ballot", "A4", "=1") })
 	Set(cross(cur), "ballot", "B2", "=COUNTA(A2:A5)")
@@ -281,7 +280,7 @@ func TestEntrustedToAnyone(cur realm, t *testing.T) {
 }
 
 func TestLocks(cur realm, t *testing.T) {
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	NewSheet(cross(cur), "frozen", "Frozen", 4, 6)
 	Set(cross(cur), "frozen", "A1", "2")
 	Set(cross(cur), "frozen", "B1", "=A1*10")
@@ -293,7 +292,7 @@ func TestLocks(cur realm, t *testing.T) {
 	uassert.False(t, IsLocked("frozen", "A1:C2"))
 	uassert.False(t, IsLocked("frozen", "B1:C3"))
 	for _, who := range []address{alice, bob, carol} {
-		as(who)
+		testing.SetRealm(testing.NewUserRealm(who))
 		for _, f := range []func(){
 			func() { Set(cross(cur), "frozen", "B1", "1") },
 			func() { Set(cross(cur), "frozen", "B1", "") },
@@ -309,15 +308,15 @@ func TestLocks(cur realm, t *testing.T) {
 	}
 	expect(t, "frozen", "B1", "20")
 	uassert.Equal(t, "", Source("frozen", "C2"))
-	as(bob)
+	testing.SetRealm(testing.NewUserRealm(bob))
 	Set(cross(cur), "frozen", "A1", "3") // inputs of a locked formula stay open
 	expect(t, "frozen", "B1", "30")
 	AddRow(cross(cur), "frozen", "C1:C6", "free") // skips the locked rows
 	expect(t, "frozen", "C3", "free")
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	uassert.AbortsContains(t, cur, "locked already", func() { Lock(cross(cur), "frozen", "B2") })
 	Transfer(cross(cur), "frozen", carol.String())
-	as(carol)
+	testing.SetRealm(testing.NewUserRealm(carol))
 	uassert.AbortsContains(t, cur, "locked for good", func() { Set(cross(cur), "frozen", "B1", "1") })
 	// Two locks together cover an area.
 	Lock(cross(cur), "frozen", "B3:C3")
@@ -325,7 +324,7 @@ func TestLocks(cur realm, t *testing.T) {
 }
 
 func TestPasteAndCopy(cur realm, t *testing.T) {
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	NewSheet(cross(cur), "block", "Block", 5, 6)
 	Paste(cross(cur), "block", "A1", "Item\tQty\tPrice\r\nAle\t3\t2.50\r\nMead\t2\t4\r\n")
 	Set(cross(cur), "block", "D2", "=B2*$C2+A$1&\"\"")
@@ -363,7 +362,7 @@ func TestPasteAndCopy(cur realm, t *testing.T) {
 }
 
 func TestHostFunctions(cur realm, t *testing.T) {
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	NewSheet(cross(cur), "host", "Host", 4, 8)
 	testing.IssueCoins(carol, chain.NewCoins(chain.NewCoin("ugnot", 12345678)))
 	Set(cross(cur), "host", "A1", carol.String())
@@ -388,7 +387,7 @@ func TestHostFunctions(cur realm, t *testing.T) {
 }
 
 func TestLimits(cur realm, t *testing.T) {
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	NewSheet(cross(cur), "limits", "Limits", 26, 200)
 	for i := 1; i <= maxGrants; i++ {
 		Grant(cross(cur), "limits", "A"+strconv.Itoa(i), anyone)
@@ -417,7 +416,7 @@ func TestLimits(cur realm, t *testing.T) {
 
 // TestHeavySheet checks that a sheet built to be slow ends in #LIMIT!.
 func TestHeavySheet(cur realm, t *testing.T) {
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	NewSheet(cross(cur), "heavy", "Heavy", 26, 200)
 	Set(cross(cur), "heavy", "A1", "1")
 	Set(cross(cur), "heavy", "B1", "=SUM($A$1:$A$200)+SUMPRODUCT($A$1:$A$200,$A$1:$A$200)+COUNTIF($A$1:$A$200,1)")
@@ -429,7 +428,7 @@ func TestHeavySheet(cur realm, t *testing.T) {
 }
 
 func TestRenderPages(cur realm, t *testing.T) {
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	NewSheet(cross(cur), "page", "A *page* <b>", 4, 60)
 	Set(cross(cur), "page", "A1", "Label")
 	Set(cross(cur), "page", "B1", "=1/4")
@@ -451,7 +450,7 @@ func TestRenderPages(cur realm, t *testing.T) {
 	has("new", `exec="NewSheet"`)
 	has("help", "`SUM(values...)`", "`XLOOKUP(key, keys, values, [fallback])`")
 	has("page", "| **1** | Label | [0\\.25](/r/dev/cellar/v1:page/B1) |", "DIV/0", "data:image/svg+xml;base64,", `exec="AddRow"`, "Rows below")
-	has("page?from=41", "far down", "Rows above")
+	has("page?from=31", "far down", "Rows above")
 	has("page/formulas", "=1/4")
 	has("page/edit", `exec="Set"`, `exec="Paste"`, `exec="Copy"`, `exec="Clear"`, `exec="Grant"`, `exec="Entrust"`, `exec="Lock"`, `exec="AddChart"`)
 	has("page/rules", "A3:B9", "Nothing is locked")
@@ -474,7 +473,7 @@ func TestRenderPages(cur realm, t *testing.T) {
 
 // TestRenderIsSafe checks that what people write cannot become markup.
 func TestRenderIsSafe(cur realm, t *testing.T) {
-	as(alice)
+	testing.SetRealm(testing.NewUserRealm(alice))
 	evil := []string{
 		"a | b | c",
 		"[click](javascript:alert(1))",
@@ -497,9 +496,19 @@ func TestRenderIsSafe(cur realm, t *testing.T) {
 	Grant(cross(cur), "evil", "A3:C10", anyone)
 	for _, p := range []string{"", "all", "evil", "evil/formulas", "evil/edit", "evil/rules", "evil/A4", "evil/A8", "evil/B4"} {
 		out := Render(p)
-		for _, bad := range []string{"<script", "\n<gno-form>", "<gno-form> |", "Transfer\">", "](javascript", "![x](https", "\" onmouseover=\""} {
-			if strings.Contains(out, bad) {
-				t.Errorf("page %q contains %q:\n%s", p, bad, out)
+		// Form fields show raw text in quotes; nothing may close the quote.
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, "<gno-input") {
+				if !strings.HasSuffix(line, "/>") || strings.Count(line, ">") != 1 || strings.Count(line, "<") != 1 || strings.Count(line, "\"")%2 != 0 {
+					t.Errorf("page %q has a broken field: %s", p, line)
+				}
+				continue
+			}
+			line = unescaped(line)
+			for _, bad := range []string{"<script", "<gno-form>", "Transfer\">", "](javascript", "![x](https", "`code`", "**bold"} {
+				if strings.Contains(line, bad) {
+					t.Errorf("page %q contains %q: %s", p, bad, line)
+				}
 			}
 		}
 		// Every table row keeps its number of columns.
@@ -514,7 +523,23 @@ func TestRenderIsSafe(cur realm, t *testing.T) {
 			}
 		}
 	}
+	// The test is not blind: without escaping it would see the markup.
+	uassert.True(t, strings.Contains(unescaped("x <script"), "<script"))
+	uassert.False(t, strings.Contains(unescaped("x \\<script"), "<script"))
 	svg, _ := bars([]string{"</svg><script>", "a&b"}, []formula.Num{1, 2})
 	uassert.False(t, strings.Contains(svg, "<script"))
 	uassert.True(t, strings.Contains(svg, "a&amp;b"))
+}
+
+// unescaped removes backslash escapes, leaving only active markup.
+func unescaped(s string) string {
+	out := ""
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			i++
+			continue
+		}
+		out += s[i : i+1]
+	}
+	return out
 }

@@ -20,7 +20,6 @@ var (
 	lurker = testutils.TestAddress("lurker")
 )
 
-func as(a address) { testing.SetOriginCaller(a) }
 
 func coins(a address) int64 { return banker.NewReadonlyBanker().GetCoin(a, "ugnot") }
 
@@ -31,7 +30,7 @@ func fund(number int, ugnot int64) {
 // contest makes a sheet with scores in B2:B4, payees in C2:C4, shares in
 // D2:D4 and the ready cell in E1.
 func contest(cur realm, name string) {
-	as(owner)
+	testing.SetRealm(testing.NewUserRealm(owner))
 	cellar.NewSheet(cross(cur), name, "Contest", 5, 4)
 	cellar.Paste(cross(cur), name, "A1", "Entry|Score|Payee|Share|=COUNT(B2:B4)=3")
 	cellar.Paste(cross(cur), name, "C2", first.String()+"|=B2\n"+second.String()+"|=B3\n"+third.String()+"|=B4")
@@ -41,7 +40,7 @@ func contest(cur realm, name string) {
 }
 
 func score(cur realm, name, a, b, c string) {
-	as(judge)
+	testing.SetRealm(testing.NewUserRealm(judge))
 	cellar.Set(cross(cur), name, "B2", a)
 	cellar.Set(cross(cur), name, "B3", b)
 	cellar.Set(cross(cur), name, "B4", c)
@@ -49,16 +48,16 @@ func score(cur realm, name, a, b, c string) {
 
 func TestSettle(cur realm, t *testing.T) {
 	contest(cur, "bakeoff")
-	as(owner)
+	testing.SetRealm(testing.NewUserRealm(owner))
 	n := Open(cross(cur), "bakeoff", "C2:C4", "D2:D4", "E1", 100000)
 	fund(n, 1000)
-	as(lurker)
+	testing.SetRealm(testing.NewUserRealm(lurker))
 	uassert.AbortsContains(t, cur, "E1 is not TRUE yet", func() { Settle(cross(cur), n) })
 	uassert.AbortsContains(t, cur, "deadline has not passed", func() { Refund(cross(cur), n) })
 	score(cur, "bakeoff", "3", "2", "1")
 
 	before := []int64{coins(first), coins(second), coins(third), coins(lurker)}
-	as(lurker) // anyone may press the button; nobody else gains from it
+	testing.SetRealm(testing.NewUserRealm(lurker)) // anyone may press the button; nobody else gains from it
 	Settle(cross(cur), n)
 	uassert.Equal(t, int64(500), coins(first)-before[0])
 	uassert.Equal(t, int64(333), coins(second)-before[1])
@@ -79,7 +78,7 @@ func TestSettle(cur realm, t *testing.T) {
 // per payee stays behind.
 func TestConservation(cur realm, t *testing.T) {
 	contest(cur, "random")
-	as(owner)
+	testing.SetRealm(testing.NewUserRealm(owner))
 	n := Open(cross(cur), "random", "C2:C4", "D2:D4", "E1", 100000)
 	seed := uint64(5)
 	next := func(max uint64) uint64 {
@@ -120,7 +119,7 @@ func TestConservation(cur realm, t *testing.T) {
 		if sum == 0 {
 			continue
 		}
-		as(lurker)
+		testing.SetRealm(testing.NewUserRealm(lurker))
 		Settle(cross(cur), n)
 		for i, a := range who {
 			got[i] += coins(a)
@@ -145,7 +144,7 @@ func utoa(u uint64) string {
 func TestPotsAreSeparate(cur realm, t *testing.T) {
 	contest(cur, "one")
 	contest(cur, "two")
-	as(owner)
+	testing.SetRealm(testing.NewUserRealm(owner))
 	a := Open(cross(cur), "one", "C2:C4", "D2:D4", "E1", 100000)
 	b := Open(cross(cur), "two", "C2:C4", "D2:D4", "E1", 100000)
 	uassert.NotEqual(t, Address(a).String(), Address(b).String())
@@ -161,17 +160,17 @@ func TestPotsAreSeparate(cur realm, t *testing.T) {
 
 func TestRefund(cur realm, t *testing.T) {
 	contest(cur, "late")
-	as(owner)
+	testing.SetRealm(testing.NewUserRealm(owner))
 	deadline := testing.GetContext().Height + 10
 	n := Open(cross(cur), "late", "C2:C4", "D2:D4", "E1", deadline)
 	fund(n, 70)
-	as(lurker)
+	testing.SetRealm(testing.NewUserRealm(lurker))
 	uassert.AbortsContains(t, cur, "deadline has not passed", func() { Refund(cross(cur), n) })
 	testing.SetHeight(deadline)
-	as(lurker)
+	testing.SetRealm(testing.NewUserRealm(lurker))
 	uassert.AbortsContains(t, cur, "deadline has not passed", func() { Refund(cross(cur), n) })
 	testing.SetHeight(deadline + 1)
-	as(lurker)
+	testing.SetRealm(testing.NewUserRealm(lurker))
 	before := coins(owner)
 	Refund(cross(cur), n) // anyone may call it; the opener gets the money
 	uassert.Equal(t, int64(70), coins(owner)-before)
@@ -180,7 +179,7 @@ func TestRefund(cur realm, t *testing.T) {
 	// Once the sheet is ready there is no refund, late or not.
 	fund(n, 30)
 	score(cur, "late", "1", "1", "1")
-	as(owner)
+	testing.SetRealm(testing.NewUserRealm(owner))
 	uassert.AbortsContains(t, cur, "settle instead", func() { Refund(cross(cur), n) })
 	Settle(cross(cur), n)
 	uassert.Equal(t, int64(0), Balance(n))
@@ -188,7 +187,7 @@ func TestRefund(cur realm, t *testing.T) {
 
 func TestBadShares(cur realm, t *testing.T) {
 	contest(cur, "shares")
-	as(owner)
+	testing.SetRealm(testing.NewUserRealm(owner))
 	n := Open(cross(cur), "shares", "C2:C4", "D2:D4", "E1", 100000)
 	fund(n, 100)
 	for _, c := range [][4]string{
@@ -197,7 +196,7 @@ func TestBadShares(cur realm, t *testing.T) {
 		{"9000000000000", "9000000000000", "1", "shares are too large"},
 	} {
 		score(cur, "shares", c[0], c[1], c[2])
-		as(owner)
+		testing.SetRealm(testing.NewUserRealm(owner))
 		uassert.AbortsContains(t, cur, c[3], func() { Settle(cross(cur), n) })
 		uassert.Equal(t, int64(100), Balance(n))
 	}
@@ -208,7 +207,7 @@ func TestBadShares(cur realm, t *testing.T) {
 }
 
 func TestBadPayee(cur realm, t *testing.T) {
-	as(owner)
+	testing.SetRealm(testing.NewUserRealm(owner))
 	cellar.NewSheet(cross(cur), "names", "Names", 4, 3)
 	cellar.Paste(cross(cur), "names", "A1", "not an address|5|TRUE\n|0")
 	cellar.Lock(cross(cur), "names", "A1:C2")
@@ -221,7 +220,7 @@ func TestBadPayee(cur realm, t *testing.T) {
 
 func TestOpenChecks(cur realm, t *testing.T) {
 	contest(cur, "checks")
-	as(owner)
+	testing.SetRealm(testing.NewUserRealm(owner))
 	for _, c := range []struct {
 		sheet, payees, shares, ready string
 		deadline                     int64
@@ -248,7 +247,7 @@ func TestOpenChecks(cur realm, t *testing.T) {
 
 func TestPotRender(cur realm, t *testing.T) {
 	contest(cur, "shown")
-	as(owner)
+	testing.SetRealm(testing.NewUserRealm(owner))
 	n := Open(cross(cur), "shown", "C2:C4", "D2:D4", "E1", 100000)
 	fund(n, 1500000)
 	out := Render(utoa(uint64(n)))

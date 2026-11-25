@@ -10,8 +10,10 @@ import (
 )
 
 const (
-	pageRows  = 40 // rows of a sheet on one page
-	pageItems = 20 // sheets on one page of a list
+	pageRows  = 30  // rows of a sheet on one page
+	csvRows   = 100 // rows of a sheet on one page as CSV
+	pageItems = 20  // sheets on one page of a list
+	cellChars = 60  // characters of a cell in a table
 )
 
 // Render shows the pages of the realm:
@@ -59,7 +61,7 @@ func Render(path string) string {
 	case "rules":
 		return renderRules(s)
 	case "csv":
-		return renderCSV(s)
+		return renderCSV(s, number(query, "from", 1))
 	}
 	col, row, ok := formula.ParseCell(rest)
 	if !ok || col > s.cols || row > s.rows {
@@ -272,7 +274,7 @@ func (s *sheet) used() (cols, rows int) {
 // mostlyNumbers decides how to align a column.
 func (s *sheet) mostlyNumbers(c *formula.Calc, col, from, last int) bool {
 	balance := 0
-	s.each(col, from, last, func(row int, _ *entry) bool {
+	s.each(col, from, last, func(row int, _ string) bool {
 		if c.Value(s.name, col, row).Kind() == formula.Number {
 			balance++
 		} else {
@@ -291,9 +293,9 @@ func (s *sheet) show(c *formula.Calc, col, row int, formulas bool) string {
 	}
 	isFormula := formula.IsFormula(e.src)
 	if formulas && isFormula {
-		return sanitize.TableCell(e.src)
+		return sanitize.TableCell(clip(e.src, cellChars))
 	}
-	txt := sanitize.TableCell(c.Value(s.name, col, row).String())
+	txt := sanitize.TableCell(clip(c.Value(s.name, col, row).String(), cellChars))
 	if isFormula && txt != "" {
 		return "[" + txt + "](" + link(s.name+"/"+formula.CellName(col, row)) + ")"
 	}
@@ -542,11 +544,18 @@ func grantee(who string) string {
 	return person(address(who))
 }
 
-func renderCSV(s *sheet) string {
+func renderCSV(s *sheet, from int) string {
 	cols, rows := s.used()
+	if from > rows {
+		from = 1
+	}
+	last := from + csvRows - 1
+	if last > rows {
+		last = rows
+	}
 	c := newCalc()
 	var b strings.Builder
-	for row := 1; row <= rows; row++ {
+	for row := from; row <= last; row++ {
 		for col := 1; col <= cols; col++ {
 			if col > 1 {
 				b.WriteByte(',')
@@ -555,7 +564,11 @@ func renderCSV(s *sheet) string {
 		}
 		b.WriteByte('\n')
 	}
-	return "# " + s.link() + " as CSV\n\n" + sanitize.CodeBlock(b.String()) + "\n\n" + s.menu()
+	out := "# " + s.link() + " as CSV\n\n" + sanitize.CodeBlock(b.String()) + "\n\n"
+	if last < rows {
+		out += "[Rows below](" + link(s.name+"/csv?from="+strconv.Itoa(last+1)) + ")\n\n"
+	}
+	return out + s.menu()
 }
 
 func csvField(s string) string {

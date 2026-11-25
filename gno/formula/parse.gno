@@ -14,10 +14,7 @@ const (
 
 // Node kinds. Operators use their own character.
 const (
-	nodeNum   = 'n'
-	nodeText  = 't'
-	nodeBool  = 'b'
-	nodeErr   = 'e'
+	nodeConst = 'k'
 	nodeRef   = 'r'
 	nodeRange = 'R'
 	nodeCall  = 'c'
@@ -56,8 +53,8 @@ func Parse(src string) (*Formula, error) {
 	p := &parser{src: src, pos: 1}
 	p.next()
 	n := p.expr(0)
-	if p.err == nil && p.tok.kind != tokEnd {
-		p.fail("unexpected " + p.tok.text(src))
+	if p.err == nil && p.kind != tokEnd {
+		p.fail("unexpected " + p.text())
 	}
 	if p.err != nil {
 		return nil, p.err
@@ -93,11 +90,11 @@ func Shift(src string, dcol, drow int) (string, error) {
 	}
 	p := &parser{src: src, pos: 1}
 	out, last := "", 0
-	for p.next(); p.tok.kind != tokEnd; p.next() {
-		if p.tok.kind != tokRef {
+	for p.next(); p.kind != tokEnd; p.next() {
+		if p.kind != tokRef {
 			continue
 		}
-		r := p.tok.ref
+		r := p.ref
 		if !r.AbsCol {
 			r.Col += dcol
 		}
@@ -107,8 +104,8 @@ func Shift(src string, dcol, drow int) (string, error) {
 		if r.Col < 1 || r.Col > MaxCols || r.Row < 1 || r.Row > MaxRows {
 			return "", errors.New("the copy would refer to a cell outside the sheet")
 		}
-		out += src[last:p.tok.start] + r.String()
-		last = p.tok.end
+		out += src[last:p.start] + r.String()
+		last = p.end
 	}
 	out += src[last:]
 	if len(out) > MaxSource {
@@ -117,7 +114,7 @@ func Shift(src string, dcol, drow int) (string, error) {
 	return out, nil
 }
 
-// Tokens.
+// Token kinds.
 const (
 	tokEnd = iota
 	tokNum
@@ -128,154 +125,182 @@ const (
 	tokErr
 )
 
-type token struct {
-	kind       int
-	start, end int
-	op         byte // tokOp
-	num        Num
-	str        string // tokText, tokName (upper case), tokErr
-	ref        Ref
-}
-
-func (t token) text(src string) string {
-	if t.kind == tokEnd {
-		return "end of formula"
-	}
-	return strconv.Quote(src[t.start:t.end])
-}
-
+// parser holds the source and the current token. Its fields are set one by one
+// because copying a struct for every token is slow in the GnoVM.
 type parser struct {
 	src   string
-	pos   int
-	tok   token
+	pos   int // where the next token starts
 	depth int
 	err   error
+
+	kind       int
+	start, end int    // of the current token
+	op         byte   // tokOp
+	num        Num    // tokNum
+	str        string // tokText, tokName (upper case), tokErr
+	ref        Ref    // tokRef
 }
 
 func (p *parser) fail(msg string) {
 	if p.err == nil {
-		p.err = errors.New("at character " + strconv.Itoa(p.tok.start+1) + ": " + msg)
+		p.err = errors.New("at character " + strconv.Itoa(p.start+1) + ": " + msg)
 	}
-	p.tok = token{kind: tokEnd, start: len(p.src), end: len(p.src)}
-	p.pos = len(p.src)
+	p.kind, p.start, p.end, p.pos = tokEnd, len(p.src), len(p.src), len(p.src)
 }
 
-// next scans one token into p.tok.
-func (p *parser) next() {
-	src := p.src
-	for p.pos < len(src) && (src[p.pos] == ' ' || src[p.pos] == '\t' || src[p.pos] == '\n' || src[p.pos] == '\r') {
-		p.pos++
+// text describes the current token for a message.
+func (p *parser) text() string {
+	if p.kind == tokEnd {
+		return "end of formula"
 	}
-	start := p.pos
-	p.tok = token{kind: tokEnd, start: start, end: start}
-	if start == len(src) {
+	return strconv.Quote(p.src[p.start:p.end])
+}
+
+func (p *parser) isOp(op byte) bool { return p.kind == tokOp && p.op == op }
+
+// next scans one token.
+func (p *parser) next() {
+	src, i := p.src, p.pos
+	for i < len(src) && (src[i] == ' ' || src[i] == '\t') {
+		i++
+	}
+	p.start, p.end = i, i
+	if i == len(src) {
+		p.kind = tokEnd
 		return
 	}
-	c := src[start]
-	switch {
-	case c >= '0' && c <= '9' || c == '.':
-		i := start
-		for i < len(src) && (src[i] >= '0' && src[i] <= '9' || src[i] == '.') {
-			i++
+	c := src[i]
+	if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c == '$' || c == '_' {
+		p.word(i)
+		return
+	}
+	if c >= '0' && c <= '9' || c == '.' {
+		j := i + 1
+		for j < len(src) && (src[j] >= '0' && src[j] <= '9' || src[j] == '.') {
+			j++
 		}
-		n, ok := ParseNum(src[start:i])
+		n, ok := ParseNum(src[i:j])
 		if !ok {
-			p.fail("bad number " + src[start:i])
+			p.fail("bad number " + src[i:j])
 			return
 		}
-		p.emit(token{kind: tokNum, num: n}, i)
-	case c == '"':
-		s := ""
-		i := start + 1
-		from := i
-		for {
-			if i >= len(src) {
-				p.fail("text is missing its closing quote")
-				return
+		p.num = n
+		p.emit(tokNum, j)
+		return
+	}
+	switch c {
+	case '+', '-', '*', '/', '^', '&', '=', '%', '(', ')', ',', ':':
+		p.op = c
+		p.emit(tokOp, i+1)
+	case '<', '>':
+		p.op = c
+		j := i + 1
+		if j < len(src) {
+			switch {
+			case src[j] == '=' && c == '<':
+				p.op = nodeLE
+				j++
+			case src[j] == '=':
+				p.op = nodeGE
+				j++
+			case src[j] == '>' && c == '<':
+				p.op = nodeNE
+				j++
 			}
-			if src[i] == '"' {
-				s += src[from:i]
-				if i+1 < len(src) && src[i+1] == '"' { // "" is a quote
-					s += "\""
-					i += 2
-					from = i
-					continue
-				}
-				break
-			}
-			i++
 		}
-		p.emit(token{kind: tokText, str: s}, i+1)
-	case c == '#':
+		p.emit(tokOp, j)
+	case '"':
+		p.quoted(i)
+	case '#':
 		for _, code := range []string{ErrDiv, ErrValue, ErrRef, ErrName, ErrNum, ErrNA, ErrCycle, ErrLimit} {
-			if strings.HasPrefix(src[start:], code) {
-				p.emit(token{kind: tokErr, str: code}, start+len(code))
+			if strings.HasPrefix(src[i:], code) {
+				p.str = code
+				p.emit(tokErr, i+len(code))
 				return
 			}
 		}
 		p.fail("unknown error value")
-	case c == '$' || isWord(c):
-		if r, n := scanRef(src[start:]); n > 0 {
-			end := start + n
-			if end == len(src) || src[end] != '!' {
-				p.emit(token{kind: tokRef, ref: r}, end)
-				return
-			}
-		}
-		i := start
-		for i < len(src) && isWord(src[i]) {
-			i++
-		}
-		if i == start {
-			p.fail("bad reference")
-			return
-		}
-		word := src[start:i]
-		if i < len(src) && src[i] == '!' { // sheet!A1
-			r, n := scanRef(src[i+1:])
-			if n == 0 {
-				p.fail("expected a cell after " + word + "!")
-				return
-			}
-			r.Sheet = strings.ToLower(word)
-			p.emit(token{kind: tokRef, ref: r}, i+1+n)
-			return
-		}
-		p.emit(token{kind: tokName, str: strings.ToUpper(word)}, i)
-	case c == '<' && strings.HasPrefix(src[start:], "<="):
-		p.emit(token{kind: tokOp, op: nodeLE}, start+2)
-	case c == '<' && strings.HasPrefix(src[start:], "<>"):
-		p.emit(token{kind: tokOp, op: nodeNE}, start+2)
-	case c == '>' && strings.HasPrefix(src[start:], ">="):
-		p.emit(token{kind: tokOp, op: nodeGE}, start+2)
-	case strings.IndexByte("+-*/^&=<>%(),:", c) >= 0:
-		p.emit(token{kind: tokOp, op: c}, start+1)
 	default:
-		p.tok.end = start + 1
 		p.fail("unexpected character")
 	}
 }
 
-func (p *parser) emit(t token, end int) {
-	t.start, t.end = p.pos, end
-	p.tok, p.pos = t, end
+// emit makes the text from p.start to end the current token.
+func (p *parser) emit(kind, end int) {
+	p.kind, p.end, p.pos = kind, end, end
 }
 
-// Binding power of each binary operator, as in other spreadsheets. All of
-// them associate to the left.
-func power(t token) int {
-	if t.kind != tokOp {
+// quoted scans a text in quotes, where "" stands for one quote.
+func (p *parser) quoted(i int) {
+	src, s := p.src, ""
+	i++
+	from := i
+	for ; i < len(src); i++ {
+		if src[i] != '"' {
+			continue
+		}
+		s += src[from:i]
+		if i+1 == len(src) || src[i+1] != '"' {
+			p.str = s
+			p.emit(tokText, i+1)
+			return
+		}
+		s += "\""
+		i++
+		from = i + 1
+	}
+	p.fail("text is missing its closing quote")
+}
+
+// word scans a cell, a cell on another sheet, or a name.
+func (p *parser) word(i int) {
+	src := p.src
+	if r, n := scanRef(src[i:]); n > 0 {
+		if end := i + n; end == len(src) || src[end] != '!' {
+			p.ref = r
+			p.emit(tokRef, end)
+			return
+		}
+	}
+	j := i
+	for j < len(src) && isWord(src[j]) {
+		j++
+	}
+	if j == i {
+		p.fail("bad reference")
+		return
+	}
+	if j == len(src) || src[j] != '!' {
+		p.str = strings.ToUpper(src[i:j])
+		p.emit(tokName, j)
+		return
+	}
+	r, n := scanRef(src[j+1:])
+	if n == 0 {
+		p.fail("expected a cell after " + src[i:j] + "!")
+		return
+	}
+	r.Sheet = strings.ToLower(src[i:j])
+	p.ref = r
+	p.emit(tokRef, j+1+n)
+}
+
+// power returns how tightly the current token binds, as in other
+// spreadsheets, or 0 if it is not a binary operator. All of them associate to
+// the left.
+func (p *parser) power() int {
+	if p.kind != tokOp {
 		return 0
 	}
-	switch t.op {
-	case '=', '<', '>', nodeLE, nodeGE, nodeNE:
-		return 1
-	case '&':
-		return 2
+	switch p.op {
 	case '+', '-':
 		return 3
 	case '*', '/':
 		return 4
+	case '=', '<', '>', nodeLE, nodeGE, nodeNE:
+		return 1
+	case '&':
+		return 2
 	case '^':
 		return 5
 	}
@@ -284,47 +309,51 @@ func power(t token) int {
 
 // expr parses operators that bind tighter than min.
 func (p *parser) expr(min int) *node {
-	p.depth++
-	defer p.leave()
-	if p.depth > maxDepth {
-		p.fail("too deeply nested")
+	if !p.enter() {
 		return nil
 	}
 	left := p.unary()
 	for p.err == nil {
-		bp := power(p.tok)
+		bp := p.power()
 		if bp <= min {
 			break
 		}
-		op := p.tok.op
+		op := p.op
 		p.next()
 		right := p.expr(bp)
 		left = &node{kind: op, args: []*node{left, right}}
 	}
+	p.depth--
 	return left
 }
 
-func (p *parser) leave() { p.depth-- }
+// enter counts a level of nesting.
+func (p *parser) enter() bool {
+	p.depth++
+	if p.depth > maxDepth {
+		p.fail("too deeply nested")
+		return false
+	}
+	return true
+}
 
 // unary parses signs and "%". A sign binds tighter than "^", so -2^2 is 4.
 func (p *parser) unary() *node {
-	if p.tok.kind == tokOp && (p.tok.op == '-' || p.tok.op == '+') {
-		neg := p.tok.op == '-'
-		p.depth++
-		defer p.leave()
-		if p.depth > maxDepth {
-			p.fail("too deeply nested")
+	if p.isOp('-') || p.isOp('+') {
+		neg := p.op == '-'
+		if !p.enter() {
 			return nil
 		}
 		p.next()
 		n := p.unary()
+		p.depth--
 		if neg && p.err == nil {
 			n = &node{kind: nodeNeg, args: []*node{n}}
 		}
 		return n
 	}
 	n := p.primary()
-	for p.err == nil && p.tok.kind == tokOp && p.tok.op == '%' {
+	for p.err == nil && p.isOp('%') {
 		p.next()
 		n = &node{kind: nodePct, args: []*node{n}}
 	}
@@ -332,79 +361,85 @@ func (p *parser) unary() *node {
 }
 
 func (p *parser) primary() *node {
-	t := p.tok
-	switch t.kind {
+	var n *node
+	switch p.kind {
 	case tokNum:
-		p.next()
-		return &node{kind: nodeNum, val: NewNumber(t.num)}
+		n = &node{kind: nodeConst, val: NewNumber(p.num)}
 	case tokText:
-		p.next()
-		return &node{kind: nodeText, val: NewText(t.str)}
+		n = &node{kind: nodeConst, val: NewText(p.str)}
 	case tokErr:
-		p.next()
-		return &node{kind: nodeErr, val: NewError(t.str)}
+		n = &node{kind: nodeConst, val: NewError(p.str)}
 	case tokRef:
-		p.next()
-		return p.reference(t.ref)
+		return p.reference()
 	case tokName:
-		p.next()
-		if p.tok.kind == tokOp && p.tok.op == '(' {
-			return p.call(t)
-		}
-		switch t.str {
-		case "TRUE", "FALSE":
-			return &node{kind: nodeBool, val: NewBool(t.str == "TRUE")}
-		}
-		p.tok = t
-		p.fail("unknown name " + t.text(p.src) + " (cells run from A1 to Z" + strconv.Itoa(MaxRows) + ")")
-		return nil
+		return p.name()
 	case tokOp:
-		if t.op == '(' {
+		if p.op == '(' {
 			p.next()
 			n := p.expr(0)
 			p.expect(')')
 			return n
 		}
 	}
-	p.fail("expected a value, found " + t.text(p.src))
+	if n == nil {
+		p.fail("expected a value, found " + p.text())
+		return nil
+	}
+	p.next()
+	return n
+}
+
+// name parses TRUE, FALSE or a function call.
+func (p *parser) name() *node {
+	name, text, start := p.str, p.text(), p.start
+	p.next()
+	if p.isOp('(') {
+		return p.call(name, start)
+	}
+	if name == "TRUE" || name == "FALSE" {
+		return &node{kind: nodeConst, val: NewBool(name == "TRUE")}
+	}
+	p.start = start
+	p.fail("unknown name " + text + " (cells run from A1 to Z" + strconv.Itoa(MaxRows) + ")")
 	return nil
 }
 
-func (p *parser) reference(a Ref) *node {
-	if p.tok.kind != tokOp || p.tok.op != ':' {
+func (p *parser) reference() *node {
+	a := p.ref
+	p.next()
+	if !p.isOp(':') {
 		return &node{kind: nodeRef, rng: Range{a, a}}
 	}
 	p.next()
-	if p.tok.kind != tokRef {
+	if p.kind != tokRef {
 		p.fail("expected a cell after :")
 		return nil
 	}
-	b := p.tok.ref
+	b := p.ref
 	if b.Sheet != "" && b.Sheet != a.Sheet {
 		p.fail("a range must stay on one sheet")
 		return nil
 	}
 	b.Sheet = ""
 	p.next()
-	r := Range{a, b}.ordered()
-	return &node{kind: nodeRange, rng: r}
+	return &node{kind: nodeRange, rng: Range{a, b}.ordered()}
 }
 
-func (p *parser) call(name token) *node {
-	n := &node{kind: nodeCall, name: name.str}
-	lo, hi, ok := arity(name.str)
+func (p *parser) call(name string, start int) *node {
+	lo, hi, ok := arity(name)
 	if !ok {
-		p.tok = name
-		p.fail("unknown function " + name.str)
+		p.start = start
+		p.fail("unknown function " + name)
 		return nil
 	}
+	n := &node{kind: nodeCall, name: name}
 	p.next() // the parenthesis
-	if p.tok.kind == tokOp && p.tok.op == ')' {
+	if p.isOp(')') {
 		p.next()
 	} else {
 		for p.err == nil {
 			n.args = append(n.args, p.expr(0))
-			if p.tok.kind == tokOp && p.tok.op == ',' {
+			if p.isOp(',') {
 				p.next()
 				continue
 			}
@@ -413,10 +448,21 @@ func (p *parser) call(name token) *node {
 		}
 	}
 	if p.err == nil && (len(n.args) < lo || len(n.args) > hi) {
-		p.tok = name
-		p.fail(name.str + " takes " + countText(lo, hi))
+		p.start = start
+		p.fail(name + " takes " + countText(lo, hi))
 	}
 	return n
+}
+
+func (p *parser) expect(op byte) {
+	if p.err != nil {
+		return
+	}
+	if !p.isOp(op) {
+		p.fail("expected " + string(rune(op)) + ", found " + p.text())
+		return
+	}
+	p.next()
 }
 
 func countText(lo, hi int) string {
@@ -431,15 +477,4 @@ func countText(lo, hi int) string {
 		return "1 argument"
 	}
 	return s + " arguments"
-}
-
-func (p *parser) expect(op byte) {
-	if p.err != nil {
-		return
-	}
-	if p.tok.kind != tokOp || p.tok.op != op {
-		p.fail("expected " + string(rune(op)) + ", found " + p.tok.text(p.src))
-		return
-	}
-	p.next()
 }

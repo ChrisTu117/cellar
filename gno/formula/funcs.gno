@@ -213,6 +213,9 @@ func (e *eval) simple(n *node) Value {
 		}
 	}
 	count := len(n.args)
+	if !e.c.spend(textCost(v[0]) + textCost(v[1])) {
+		return NewError(ErrLimit)
+	}
 
 	// Functions of text.
 	s := v[0].String()
@@ -268,9 +271,12 @@ func (e *eval) simple(n *node) Value {
 		if a < 0 {
 			return NewError(ErrNum)
 		}
+		if !e.c.spend(15) {
+			return NewError(ErrLimit)
+		}
 		return NewNumber(Sqrt(a))
 	case "POWER":
-		return raise(a, b)
+		return e.raise(a, b)
 	case "MOD":
 		if b == 0 {
 			return NewError(ErrDiv)
@@ -602,6 +608,9 @@ func (e *eval) countIf(args []*node) Value {
 		return want
 	}
 	c, count := newCriterion(want), int64(0)
+	if !e.c.spend(len(cells) * textCost(want)) {
+		return NewError(ErrLimit)
+	}
 	for _, v := range cells {
 		if c.matches(v) {
 			count++
@@ -628,6 +637,9 @@ func (e *eval) sumIf(args []*node, mean bool) Value {
 		if len(amounts) != len(cells) || args[2].rng.Cols() != args[0].rng.Cols() {
 			return NewError(ErrValue)
 		}
+	}
+	if !e.c.spend(len(cells) * textCost(want)) {
+		return NewError(ErrLimit)
 	}
 	c := newCriterion(want)
 	sum, count := Num(0), int64(0)
@@ -751,6 +763,9 @@ func (e *eval) match(args []*node) Value {
 	if mode != 0 {
 		return NewError(ErrNA)
 	}
+	if !e.c.spend(len(cells) * textCost(key)) {
+		return NewError(ErrLimit)
+	}
 	i := position(key, cells)
 	if i < 0 {
 		return NewError(ErrNA)
@@ -773,6 +788,9 @@ func (e *eval) lookup(args []*node) Value {
 	}
 	if len(keys) != len(vals) {
 		return NewError(ErrValue)
+	}
+	if !e.c.spend(len(keys) * textCost(key)) {
+		return NewError(ErrLimit)
 	}
 	if i := position(key, keys); i >= 0 {
 		return vals[i]

@@ -23,14 +23,16 @@ type Arg struct {
 	IsRef bool
 }
 
-// DefaultFuel is enough work for a full page of formulas.
-const DefaultFuel = 50000
+// DefaultFuel is enough work for a full page of formulas, and little enough
+// for a query: one unit costs up to about 200,000 gas, and nodes stop a query at
+// 3 billion.
+const DefaultFuel = 10000
 
 // Calc evaluates cells of a Book and remembers the results. Make a new one
 // whenever the Book may have changed.
 type Calc struct {
 	book   Book
-	cells  map[string]*cell
+	cells  map[int]*cell
 	sheets map[string]sheetSize
 	fuel   int
 
@@ -42,6 +44,7 @@ type Calc struct {
 type sheetSize struct {
 	cols, rows int
 	ok         bool
+	number     int // tells sheets apart in cell keys
 }
 
 // cell is one evaluated or pending cell.
@@ -64,7 +67,7 @@ type cell struct {
 func NewCalc(book Book, fuel int) *Calc {
 	return &Calc{
 		book:   book,
-		cells:  map[string]*cell{},
+		cells:  map[int]*cell{},
 		sheets: map[string]sheetSize{},
 		fuel:   fuel,
 	}
@@ -79,7 +82,7 @@ func (c *Calc) Value(sheet string, col, row int) Value {
 	if !size.ok || col < 1 || row < 1 || col > size.cols || row > size.rows {
 		return NewError(ErrRef)
 	}
-	x := c.find(sheet, col, row)
+	x := c.find(sheet, size, col, row)
 	if x == nil {
 		return Value{}
 	}
@@ -106,6 +109,7 @@ func (c *Calc) size(sheet string) sheetSize {
 	s, ok := c.sheets[sheet]
 	if !ok {
 		s.cols, s.rows, s.ok = c.book.Bounds(sheet)
+		s.number = len(c.sheets)
 		c.sheets[sheet] = s
 	}
 	return s
@@ -121,10 +125,15 @@ func (c *Calc) spend(n int) bool {
 	return true
 }
 
+// cellKey identifies a cell among the cells of a Calc.
+func cellKey(size sheetSize, col, row int) int {
+	return (size.number*(MaxCols+1)+col)*(MaxRows+1) + row
+}
+
 // find returns the record of a cell, or nil if the cell is empty. Data cells
 // are evaluated right away.
-func (c *Calc) find(sheet string, col, row int) *cell {
-	key := sheet + "!" + CellName(col, row)
+func (c *Calc) find(sheet string, size sheetSize, col, row int) *cell {
+	key := cellKey(size, col, row)
 	if x, ok := c.cells[key]; ok {
 		return x
 	}
@@ -138,7 +147,7 @@ func (c *Calc) load(sheet string, col, row int, raw string) *cell {
 		return nil
 	}
 	x := &cell{sheet: sheet, col: col, row: row}
-	if !c.spend(1 + len(raw)/16) {
+	if !c.spend(1 + len(raw)/2) {
 		x.value, x.done = NewError(ErrLimit), true
 		return x
 	}
@@ -168,14 +177,14 @@ func (c *Calc) link(x *cell) {
 			continue
 		}
 		for col := r.A.Col; col <= r.B.Col && col <= size.cols; col++ {
-			if !c.spend(1) {
+			if !c.spend(2) {
 				return // run will answer #LIMIT!
 			}
 			hi := r.B.Row
 			if hi > size.rows {
 				hi = size.rows
 			}
-			c.each(sheet, col, r.A.Row, hi, func(d *cell) {
+			c.each(sheet, size, col, r.A.Row, hi, func(d *cell) {
 				if d.done {
 					return
 				}
@@ -190,15 +199,15 @@ func (c *Calc) link(x *cell) {
 }
 
 // each calls fn for the non-empty cells of part of a column.
-func (c *Calc) each(sheet string, col, lo, hi int, fn func(*cell)) {
+func (c *Calc) each(sheet string, size sheetSize, col, lo, hi int, fn func(*cell)) {
 	if lo == hi {
-		if x := c.find(sheet, col, lo); x != nil {
+		if x := c.find(sheet, size, col, lo); x != nil {
 			fn(x)
 		}
 		return
 	}
 	c.book.Each(sheet, col, lo, hi, func(row int, raw string) bool {
-		key := sheet + "!" + CellName(col, row)
+		key := cellKey(size, col, row)
 		x, ok := c.cells[key]
 		if !ok {
 			x = c.load(sheet, col, row, raw)

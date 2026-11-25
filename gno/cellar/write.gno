@@ -131,7 +131,7 @@ func Clear(cur realm, sheet, area string) {
 	count := 0
 	for c := a.A.Col; c <= a.B.Col; c++ {
 		var rows []int
-		s.each(c, a.A.Row, a.B.Row, func(row int, _ *entry) bool {
+		s.each(c, a.A.Row, a.B.Row, func(row int, _ string) bool {
 			rows = append(rows, row)
 			return false
 		})

@@ -94,10 +94,10 @@ func Trustee(sheet, cell string) string {
 
 // each calls fn for the filled cells of part of a column, from the top, until
 // fn returns true.
-func (s *sheet) each(col, lo, hi int, fn func(row int, e *entry) bool) {
+func (s *sheet) each(col, lo, hi int, fn func(row int, src string) bool) {
 	s.cells.Iterate(key(col, lo), key(col, hi+1), func(k string, v any) bool {
 		row, _ := strconv.Atoi(k[1:])
-		return fn(row, v.(*entry))
+		return fn(row, unpack(v.(string)).src)
 	})
 }
 
@@ -122,9 +122,7 @@ func (book) Raw(name string, col, row int) string {
 }
 
 func (book) Each(name string, col, lo, hi int, fn func(row int, raw string) bool) {
-	mustSheet(name).each(col, lo, hi, func(row int, e *entry) bool {
-		return fn(row, e.src)
-	})
+	mustSheet(name).each(col, lo, hi, fn)
 }
 
 func (book) Host(name, fn string, args []formula.Arg) (formula.Value, bool) {
