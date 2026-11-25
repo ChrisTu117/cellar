@@ -108,9 +108,9 @@ func person(a address) string {
 func renderHome() string {
 	out := `# Cellar
 
-**Spreadsheets that live on chain.** Type numbers and formulas, decide who may
-write where, and every result is worked out by the chain itself. No server, no
-file to pass around, nothing to trust but the formulas you can read.
+**Shared sheets with rules nobody can bend.** Say who may write where, lock the
+formulas you agreed on, and let the chain do the arithmetic. Score sheets, sign-up
+lists, tabs and treasuries that everyone can check and no one can quietly edit.
 
 <gno-columns>
 <gno-frame>

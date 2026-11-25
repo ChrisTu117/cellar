@@ -1,7 +1,7 @@
-// Package cellar keeps spreadsheets on chain.
+// Package cellar keeps shared sheets whose rules are enforced by the chain.
 //
 // Anyone can open a sheet, fill it with numbers, text and formulas, and decide
-// who may write where. Formulas are calculated by this realm whenever a sheet
+// who may write where, for now or for good. Formulas are calculated by this realm whenever a sheet
 // is read, so nobody has to run anything to keep a sheet up to date, and other
 // realms can use a cell as easily as a constant:
 //
