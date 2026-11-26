@@ -9,7 +9,8 @@
 #
 # The testnet checks new packages before it enables them, which took about an
 # hour in November 2026, so `submit` can be followed by `status` later. Set
-# REMOTE, CHAINID and WEB for another network.
+# REMOTE, CHAINID and WEB for another network. `submit` and `demo` first check
+# that ADDRESS holds enough GNOT and stop before asking for a password if not.
 set -eu
 
 REMOTE=${REMOTE:-https://rpc.onyx.testnets.gno.land:443}
@@ -44,6 +45,23 @@ prepare() {
 	done
 	if grep -rn 'dev/cellar' "$dist"; then
 		echo "a path was not rewritten" >&2
+		exit 1
+	fi
+}
+
+# funds stops before any transaction when ADDRESS holds less than NEED ugnot.
+# An address the faucet never paid does not exist on chain, and gnokey would
+# only say "unknown address" after the password.
+funds() { # need
+	out=$(gnokey query "bank/balances/$addr" -remote "$REMOTE") || {
+		echo "could not read the balance of $addr from $REMOTE" >&2
+		exit 1
+	}
+	have=$(printf '%s\n' "$out" | grep -o '[0-9]*ugnot' | head -n 1 | sed 's/ugnot$//')
+	have=${have:-0}
+	if [ "$have" -lt "$1" ]; then
+		echo "$addr holds $((have / 1000000)) GNOT on $CHAINID; this needs at least $(($1 / 1000000))." >&2
+		echo "Get test GNOT for this address from https://faucet.gno.land ($CHAINID), then run this again." >&2
 		exit 1
 	fi
 }
@@ -92,6 +110,9 @@ prepare)
 	;;
 submit)
 	[ -n "$key" ] || usage
+	# Storage deposits are taken when the network enables the packages, an
+	# hour or more after this, so the room has to be there now.
+	funds 60000000
 	prepare
 	submit formula "$FORMULA"
 	submit cellar "$CELLAR"
@@ -101,6 +122,7 @@ submit)
 status) status ;;
 demo)
 	[ -n "$key" ] || usage
+	funds 5000000
 	call NewFromTemplate contest bakeoff "Tavern bake-off"
 	call NewFromTemplate signup potluck "Friday potluck"
 	call NewFromTemplate split tab "The tab"

@@ -58,6 +58,7 @@ step "test cellar" test_cellar
 step "gas of the slowest pages" gas
 step "test pot" in_workspace gno test ./gno/pot
 step "packages rewritten for an address still build" deployable
+step "deploy stops before signing when the address cannot pay" tools/deploy_test.sh
 step "end to end on a local chain" end_to_end
 if command -v go >/dev/null; then step "formula under the Go compiler" tools/gotest.sh; fi
 

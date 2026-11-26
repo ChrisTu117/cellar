@@ -163,7 +163,10 @@ tools/deploy.sh status ADDRESS
 tools/deploy.sh demo ADDRESS KEY
 ```
 
-The testnet checks packages before enabling them, which can take an hour or more.
+Get test GNOT for ADDRESS from the faucet first: `submit` stops before asking
+for a password when the address holds less than 60 GNOT, and `demo` when it
+holds less than 5. The testnet checks packages before enabling them, which can
+take an hour or more.
 After a reset of the testnet, run the same commands again.
 
 ## Trust and limits
