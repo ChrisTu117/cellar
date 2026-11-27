@@ -34,6 +34,9 @@ Testnets get reset. If these stop working, `tools/deploy.sh` puts the same code
 under any address.
 <!-- /LIVE-LINKS -->
 
+Demo video (2 minutes): https://youtu.be/7lOqZsL_YzA. It was recorded on a
+local gnodev node running the same code, so wallet pop-ups are not shown.
+
 1. Open the realm in gnoweb and press **Open a sheet**.
 2. Pick a template such as `contest`, give the sheet a name, and submit with
    [Adena](https://adena.app) or with the `gnokey` command the form shows.
