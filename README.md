@@ -22,8 +22,16 @@ come from the realm. There is no server and no separate front end.
 ## Try it
 
 <!-- LIVE-LINKS -->
-Live links for the Onyx testnet (`onyx-1`) are added here once the network has
-enabled the packages.
+Cellar runs on the Onyx testnet (`onyx-1`):
+
+- Cellar: https://onyx.testnets.gno.land/r/g1pqtgghwrs33pxfl492yruc6l6x83hpr5lf46kr/cellar/v1
+- One sheet from each template: [contest](https://onyx.testnets.gno.land/r/g1pqtgghwrs33pxfl492yruc6l6x83hpr5lf46kr/cellar/v1:bakeoff), [sign-up](https://onyx.testnets.gno.land/r/g1pqtgghwrs33pxfl492yruc6l6x83hpr5lf46kr/cellar/v1:potluck),
+  [split](https://onyx.testnets.gno.land/r/g1pqtgghwrs33pxfl492yruc6l6x83hpr5lf46kr/cellar/v1:tab), [vault](https://onyx.testnets.gno.land/r/g1pqtgghwrs33pxfl492yruc6l6x83hpr5lf46kr/cellar/v1:vault)
+- Pots: https://onyx.testnets.gno.land/r/g1pqtgghwrs33pxfl492yruc6l6x83hpr5lf46kr/cellar/pot/v1
+- Formula package: https://onyx.testnets.gno.land/p/g1pqtgghwrs33pxfl492yruc6l6x83hpr5lf46kr/cellar/formula/v1
+
+Testnets get reset. If these stop working, `tools/deploy.sh` puts the same code
+under any address.
 <!-- /LIVE-LINKS -->
 
 1. Open the realm in gnoweb and press **Open a sheet**.
@@ -132,6 +140,7 @@ every test named here exists.
 | A refund goes to the opener, only after the deadline and only if the sheet is not ready | `TestRefund` |
 | Bad shares or payees stop a payout and keep the money | `TestBadShares`, `TestBadPayee` |
 | The whole story works on a chain, and refused transactions leave no trace | `tools/e2e/flow.py` on a local `gnodev` |
+| The live links above are enabled on the testnet, render, and show no error values | `tools/check_live.py` (needs network, so `check_all.sh` leaves it out) |
 
 Not checked: the Adena wallet itself, and browsers other than Chromium.
 
@@ -144,6 +153,12 @@ of [gnolang/gno](https://github.com/gnolang/gno) at tag `v1.8.0`.
 git clone --depth 1 --branch v1.8.0 https://github.com/gnolang/gno.git
 export GNOROOT=$PWD/gno
 tools/check_all.sh
+```
+
+To check that the live testnet links still work (needs network):
+
+```bash
+python3 tools/check_live.py
 ```
 
 To look around on a local chain with sample data:
