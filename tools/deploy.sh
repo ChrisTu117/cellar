@@ -90,6 +90,16 @@ call() { # function and arguments
 		-chainid "$CHAINID" -remote "$REMOTE" "$key"
 }
 
+# sheet opens one sheet from a template unless a sheet of that name is open
+# already, so `demo` can be run again after a failed or cancelled transaction.
+sheet() { # template name title
+	if gnokey query vm/qeval -data "$CELLAR.Exists(\"$2\")" -remote "$REMOTE" 2>/dev/null | grep -q '(true bool)'; then
+		echo "$2 is open already; skipping it"
+		return
+	fi
+	call NewFromTemplate "$@"
+}
+
 status() {
 	for p in "$FORMULA" "$CELLAR" "$POT"; do
 		printf '%s\n  ' "$p"
@@ -123,10 +133,10 @@ status) status ;;
 demo)
 	[ -n "$key" ] || usage
 	funds 5000000
-	call NewFromTemplate contest bakeoff "Tavern bake-off"
-	call NewFromTemplate signup potluck "Friday potluck"
-	call NewFromTemplate split tab "The tab"
-	call NewFromTemplate vault vault "Tavern vault"
+	sheet contest bakeoff "Tavern bake-off"
+	sheet signup potluck "Friday potluck"
+	sheet split tab "The tab"
+	sheet vault vault "Tavern vault"
 	links
 	;;
 links) links ;;

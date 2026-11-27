@@ -165,8 +165,9 @@ tools/deploy.sh demo ADDRESS KEY
 
 Get test GNOT for ADDRESS from the faucet first: `submit` stops before asking
 for a password when the address holds less than 60 GNOT, and `demo` when it
-holds less than 5. The testnet checks packages before enabling them, which can
-take an hour or more.
+holds less than 5. `demo` skips sheets that are open already, so it can be run
+again after a failed transaction. The testnet checks packages before enabling
+them, which can take an hour or more.
 After a reset of the testnet, run the same commands again.
 
 ## Trust and limits

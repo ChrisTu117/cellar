@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs tools/deploy.sh against a stand-in gnokey that answers balance queries
+# Runs tools/deploy.sh against a stand-in gnokey that answers balance and sheet queries
 # the way gnokey v1.8.0 prints them, and records every transaction it is asked
 # to sign. Uses no network and no keys.
 set -u
@@ -17,6 +17,11 @@ case "$1 $2" in
 	*) printf 'height: 0\ndata: "%s"\n' "$BALANCE" ;;
 	esac ;;
 "query vm/qpkgmeta_json") printf 'height: 0\ndata: {"path":"x","status":"inert"}\n' ;;
+"query vm/qeval")
+	case " ${OPEN:-} " in
+	*" $(echo "$4" | sed 's/.*Exists("\(.*\)")/\1/') "*) printf 'height: 0\ndata: (true bool)\n' ;;
+	*) printf 'height: 0\ndata: (false bool)\n' ;;
+	esac ;;
 "maketx "*) echo "$2" >>"$TXLOG" ;;
 *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
@@ -48,4 +53,8 @@ expect "submit, enough" 60000000ugnot submit 0 3 '"status":"inert"'
 expect "submit, other coins first" "5foo,300000000ugnot" submit 0 3 '"status":"inert"'
 expect "demo, too little" 4999999ugnot demo 1 0 "this needs at least 5"
 expect "demo, enough" 300000000ugnot demo 0 4 "Cellar:"
+export OPEN=bakeoff
+expect "demo again after one sheet was opened" 300000000ugnot demo 0 3 "bakeoff is open already"
+OPEN="bakeoff potluck tab vault"
+expect "demo again after all were opened" 300000000ugnot demo 0 0 "vault is open already"
 exit $failed
